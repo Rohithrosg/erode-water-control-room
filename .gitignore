@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+model/erode_wastewater_simulated.csv
+model/erode_wastewater_sample_5k.csv
+.DS_Store
