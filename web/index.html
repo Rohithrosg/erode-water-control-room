@@ -111,9 +111,9 @@ nav a.cur{background:#e6f1fa;color:var(--water);font-weight:600}
 </div>
 </div>
 <div class="livebar">
-<div class="lv"><small>Niño 3.4 (El Niño strength)</small><strong id="lvNino">+2.5 °C</strong><small class="real" id="lvNinoS">NOAA · Nov 2026</small></div>
+<div class="lv"><small>Niño 3.4 (El Niño strength)</small><strong id="lvNino">+2.3 °C</strong><small class="real" id="lvNinoS">NOAA · Nov 2026 average</small></div>
 <div class="lv"><small>Bhavanisagar level</small><strong id="lvDam">77.3 ft</strong><small class="real" id="lvDamS">of 105 ft · 9 Nov 2026</small></div>
-<div class="lv"><small>TN monsoon rain vs normal</small><strong id="lvRain">−21%</strong><small class="real" id="lvRainS">IMD · to 9 Dec 2026</small></div>
+<div class="lv"><small>TN monsoon rain vs normal</small><strong id="lvRain">−24%</strong><small class="real" id="lvRainS">IMD · to 14 Dec 2026</small></div>
 <div class="lv"><small>Wastewater coming in</small><strong id="lvFlow">58 L/s</strong><small class="sim">simulated sensor</small></div>
 </div>
 <p class="mark" style="margin-top:8px"><span class="real">published data</span> · <span class="web">fetched live by AI web search</span> · <span class="sim">simulated sensor (real feed needs TNPCB access)</span> · Map is schematic, not survey-accurate.</p>
@@ -323,7 +323,7 @@ const fmtL=v=>v>=1e7?(v/1e7).toFixed(2)+' crore L':v>=1e5?(v/1e5).toFixed(1)+' l
 setInterval(()=>$('clock').textContent=new Date().toLocaleString('en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'}),1000);
 
 /* ---------- shared live state (simulated sensors) ---------- */
-const S={nino:2.5,dam:77.32,rain:-21,flow:58,ph:5.4,tds:3100,out:7.1,moist:18,riverDO:4.6};
+const S={nino:2.3,dam:77.32,rain:-24,flow:58,ph:5.4,tds:3100,out:7.1,moist:18,riverDO:4.6};
 const hist={};const push=(k,v)=>{(hist[k]=hist[k]||[]).push(v);if(hist[k].length>60)hist[k].shift()};
 
 /* ---------- SITES ---------- */
@@ -456,7 +456,7 @@ const PANELS=[
  <div class="w2" style="margin-top:0"><div><label for="nino" class="mark">Niño 3.4 anomaly: <b id="ninoV"></b> °C</label><input id="nino" type="range" min="-1.5" max="4" step="0.1" value="${v}" style="width:100%;height:44px;accent-color:#1769aa">
  <svg viewBox="0 0 300 182" style="width:100%;max-width:380px;display:block;margin:auto" aria-label="Risk gauge"><path d="M30 150a120 120 0 0 1 240 0" fill="none" stroke="#e9eef2" stroke-width="22"/><path d="M30 150a120 120 0 0 1 80-113" fill="none" stroke="#1f9d55" stroke-width="22"/><path d="M110 37a120 120 0 0 1 80 0" fill="none" stroke="#e08a00" stroke-width="22"/><path d="M190 37a120 120 0 0 1 80 113" fill="none" stroke="#d7263d" stroke-width="22"/><g id="needle" style="transition:transform .8s;transform-origin:150px 150px"><path d="M150 150 L150 48" stroke="#0f1b24" stroke-width="5" stroke-linecap="round"/><circle cx="150" cy="150" r="10" fill="#0f1b24"/></g><text x="150" y="178" text-anchor="middle" font-size="16" font-weight="800" id="riskT"></text></svg></div>
  <div><div class="sgrid" id="pk" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div><button class="pri" id="aiPred" style="margin-top:12px">AI: explain this for farmers</button><div id="aiPredOut" aria-live="polite"></div></div></div>
- <svg id="ens" style="width:100%;height:200px;display:block;margin-top:12px" role="img" aria-label="Niño 3.4 readings 2026 and forecast"></svg>`},
+ <svg id="ens" style="width:100%;height:200px;display:block;margin-top:12px" role="img" aria-label="Monthly Niño 3.4 values from July to November 2026, peaking at +2.5 in October"></svg>`},
  ()=>`<div class="ptitle"><h3><span class="dot"></span>Treat: one batch, stage by stage</h3><span class="mark sim">simulated batch</span></div>
  <svg viewBox="0 0 1000 230" style="width:100%;height:auto;display:block" aria-label="Water changing from red to green through five treatment stages">${['Collection','Settling','Sand + carbon','RO membrane','Clean tank'].map((n,i)=>{const c=['#b3263a','#b5523a','#9a7f3d','#3f9a63','#1f9d55'][i],ph=['5.4','6.1','6.6','7.0','7.1'][i];const x=20+i*200;return `<g><rect x="${x}" y="30" width="140" height="140" rx="10" fill="#f4f6f8" stroke="#dde3e8" stroke-width="2"/><clipPath id="tc${i}"><rect x="${x}" y="30" width="140" height="140" rx="10"/></clipPath><g clip-path="url(#tc${i})"><rect x="${x}" y="70" width="140" height="100" fill="${c}"><animate attributeName="y" values="170;70;70" keyTimes="0;.4;1" dur="6s" begin="${i*0.9}s" repeatCount="indefinite"/></rect></g><text x="${x+70}" y="198" text-anchor="middle" font-size="15" font-weight="700" fill="#0f1b24">${n}</text><text x="${x+70}" y="220" text-anchor="middle" font-size="14" fill="#53626d">pH ${ph}</text>${i<4?`<path d="M${x+140} 120 H${x+200}" stroke="${c}" stroke-width="8"/><circle r="5" fill="#fff"><animateMotion dur="1s" repeatCount="indefinite" path="M${x+140} 120 H${x+200}"/></circle>`:''}</g>`}).join('')}</svg>
  <div class="rm" id="rmB" style="margin-top:10px"></div>`,
@@ -473,10 +473,10 @@ const openPh=i=>{cur=i;document.querySelectorAll('.ph').forEach((b,j)=>{b.classL
   const row=()=>{n++;const t=new Date().toLocaleTimeString('en-IN');let src,pl,rd;if(n%5===0){const f=fixed[(n/5)%3|0];src=f[0];pl=f[1];rd=f[2]()}else{const s=SENS[Math.floor(Math.random()*SENS.length)];src='Sensor';pl=s[0];const v=S[s[1]];rd=(v>=100?Math.round(v):v.toFixed(1))+' '+s[2]}
    const tr=document.createElement('tr');tr.className='new';[t,src,pl,rd].forEach(x=>{const td=document.createElement('td');td.textContent=x;tr.appendChild(td)});body.prepend(tr);while(body.rows.length>40)body.deleteRow(-1);$('ccount').textContent=(n*17).toLocaleString('en-IN')+' records today'};
   for(let k=0;k<8;k++)row();panelTick=setInterval(row,RM?3000:700)}
- if(i===2){const ens=$('ens');const D=[['May',0.4,0],['Jul',1.4,0],['Oct',2.1,0],['Nov',2.5,0],['Dec',3.7,1],['Jan',3.8,1],['Feb',3.4,1]];
-  const draw=()=>{const W=ens.clientWidth||600,Hh=200,l=36,r=12,t=20,b=28,x=k=>l+k*(W-l-r)/6,y=v=>t+(4.5-v)/5*(Hh-t-b);let s=`<line x1="${l}" x2="${W-r}" y1="${y(.5)}" y2="${y(.5)}" stroke="#e08a00" stroke-dasharray="4 4"/><text x="${W-r}" y="${y(.5)-6}" text-anchor="end" font-size="13" fill="#8a5600">El Niño above +0.5</text>`;
-   s+=`<polyline points="${D.slice(0,4).map((d,k)=>x(k)+','+y(d[1])).join(' ')}" fill="none" stroke="#1769aa" stroke-width="3"/><polyline points="${D.slice(3).map((d,k)=>x(k+3)+','+y(d[1])).join(' ')}" fill="none" stroke="#d7263d" stroke-width="3" stroke-dasharray="6 5"/>`;
-   s+=D.map((d,k)=>`<circle cx="${x(k)}" cy="${y(d[1])}" r="4.5" fill="${d[2]?'#d7263d':'#1769aa'}"/><text x="${x(k)}" y="${y(d[1])-9}" text-anchor="middle" font-size="13">+${d[1]}</text><text x="${x(k)}" y="${Hh-8}" text-anchor="middle" font-size="13" fill="#53626d">${d[0]}</text>`).join('');ens.setAttribute('viewBox',`0 0 ${W} ${Hh}`);ens.innerHTML=s};
+ if(i===2){const ens=$('ens');const D=[['Jul',1.4],['Aug',1.8],['Sep',2.1],['Oct',2.5],['Nov',2.3]];
+  const draw=()=>{const W=ens.clientWidth||600,Hh=200,l=36,r=12,t=24,b=28,x=k=>l+20+k*(W-l-r-40)/4,y=v=>t+(3-v)/3*(Hh-t-b);let s=`<line x1="${l}" x2="${W-r}" y1="${y(.5)}" y2="${y(.5)}" stroke="#e08a00" stroke-dasharray="4 4"/><text x="${W-r}" y="${y(.5)-6}" text-anchor="end" font-size="13" fill="#8a5600">El Niño above +0.5</text>`;
+   s+=`<polyline points="${D.map((d,k)=>x(k)+','+y(d[1])).join(' ')}" fill="none" stroke="#1769aa" stroke-width="3"/>`;
+   s+=D.map((d,k)=>`<circle cx="${x(k)}" cy="${y(d[1])}" r="4.5" fill="#1769aa"/><text x="${x(k)}" y="${y(d[1])-9}" text-anchor="middle" font-size="13">+${d[1]}</text><text x="${x(k)}" y="${Hh-8}" text-anchor="middle" font-size="13" fill="#53626d">${d[0]} 2026</text>`).join('');ens.setAttribute('viewBox',`0 0 ${W} ${Hh}`);ens.innerHTML=s};
   const ensRO=new ResizeObserver(draw);ensRO.observe(ens);
   const up=()=>{const v=+$('nino').value;$('ninoV').textContent=(v>0?'+':'')+v.toFixed(1);const lv=v<0.5?['Low','#1f9d55']:v<1.5?['Moderate','#e08a00']:v<2.5?['High','#d7263d']:['Very high','#a3172b'];
    $('needle').style.transform=`rotate(${clamp((v+1.5)/5.5,0,1)*180-90}deg)`;$('riskT').textContent=lv[0]+' drought risk';$('riskT').setAttribute('fill',lv[1]);
@@ -552,9 +552,9 @@ drawDams();
 
 /* ---------- SOURCES ---------- */
 $('srcT').innerHTML=[
- ['Niño 3.4','+2.5 °C, Nov 2026 (or AI live fetch)','Published / live','https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/ensodisc.shtml','NOAA CPC'],
- ['El Niño forecast','+3.7 to +3.8 °C Dec–Jan','Published','https://wmo.int/media/news/record-breaking-el-nino-set-continue-until-least-march-2027','WMO'],
- ['TN NE monsoon','−21%, to 9 Dec 2026','Published / live','https://www.dtnext.in/news/tamilnadu/cruel-summer-ahead-as-groundwater-table-in-37-tamil-nadu-districts-drops-due-to-poor-northeast-monsoon','DT Next (IMD)'],
+ ['Niño 3.4','+2.3 °C, November 2026 average (NOAA, 10 Dec 2026); or AI live fetch','Published / live','https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/ensodisc.shtml','NOAA CPC'],
+ ['El Niño forecast','Strong to very strong El Niño likely through Jan–Mar 2027 (over 81% chance), peaking within a month or two','Published','https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/ensodisc.shtml','NOAA CPC'],
+ ['TN NE monsoon','−24% (308.9 mm vs 407.7 mm normal), 1 Oct to 14 Dec 2026','Published / live','https://www.livechennai.com/detailnews.asp?newsid=85592','LiveChennai (IMD data)'],
  ['Bhavanisagar','77.32 ft, 9 Nov 2026','Published / live','https://www.newkerala.com/news/a/inflow-into-tns-bhavanisagar-dam-rises-6029-cusecs-571.htm','NewKerala'],
  ['Erode effluent','~9 crore L/day','Published','https://eparlib.nic.in/bitstream/123456789/735192/1/2035.pdf','Lok Sabha'],
  ['SIPCOT wastewater','~50 lakh L/day','Team estimate','',''],
