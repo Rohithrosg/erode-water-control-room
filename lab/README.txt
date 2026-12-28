@@ -13,7 +13,7 @@ js/geo.js       real map data for 380 x 220 km
 js/stage.js     everything you can build
 js/missions.js  the 22 steps in English and Tamil, and the guide's answers
 js/app.js       buttons, panels, AI
-blender/        3D models (.blend, .glb) and the scripts that make them and the map
+blender/        3D models (.blend) and the scripts that make them and the map
 Libraries: three.js (MIT), GSAP (free standard licence), Anek fonts (OFL).
 
 Map data: heights from AWS Terrain Tiles. Rivers, canals, lakes and coast (c) OpenStreetMap contributors (ODbL), through Overture Maps.
