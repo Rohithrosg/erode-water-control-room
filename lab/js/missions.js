@@ -35,7 +35,7 @@ const MISSIONS = [
     w: ['You control the pollution here: pH, salt, dye, chemicals and chromium.', 'pH, உப்பு, சாயம், இரசாயனம், குரோமியம் அனைத்தையும் நீங்களே மாற்றலாம்.'],
     ok: S => S.factories.some(f => f && f.w.col > 1500), do: L => L.tween(S => S.factories.find(f => f).w, 'col', 1800, 2), wait: 3 },
   { id: 'dirty', view: 'river', tool: 'town', point: ['TT'], t: ['See the river today', 'இன்றைய ஆற்றைப் பாருங்கள்'],
-    p: ['Open Towns, pick Tiruppur, and add its dirty water too.', 'ஊர்கள் பட்டனில் திருப்பூரைத் தேர்ந்து, அதன் அழுக்கு நீரையும் சேருங்கள்.'],
+    p: ['Open River factories, pick Tiruppur, and add its dirty water too.', 'ஆற்றோர ஆலைகள் பட்டனில் திருப்பூரைத் தேர்ந்து, அதன் அழுக்கு நீரையும் சேருங்கள்.'],
     w: ['In a drought this used water is most of the river. We should clean it, not waste it.', 'வறட்சியில் ஆற்றில் பெரும்பகுதி இந்த நீர்தான். இதை வீணாக்காமல் சுத்தம் செய்வோம்.'],
     ok: S => S.towns.T !== null, do: L => { L.view('TT'); L.later(1.5, () => L.setTown('T', 0)); L.later(5, () => L.view('river')); }, wait: 10 },
   { id: 'wall', view: 'flt', tool: 'filter', point: ['FLT'], t: ['Build the filter in the river', 'ஆற்றுக்குள் வடிகட்டியைக் கட்டுங்கள்'],
@@ -78,6 +78,10 @@ const MISSIONS = [
     p: ['In the same panel, open every lake to its fields, above 60%.', 'அதே பலகத்தில் ஒவ்வொரு ஏரியையும் 60%-க்கு மேல் திறங்கள்.'],
     w: ['Paddy, turmeric, banana, sugarcane and more drink water that was poison.', 'விஷமாக இருந்த நீர் இப்போது நெல், மஞ்சள், வாழை, கரும்புக்குப் பாய்கிறது.'],
     ok: S => S.lakes.every(l => l.out >= 60), do: L => { L.lakes(80); L.later(6, () => L.view('farms3')); L.later(12, () => L.view('farms2')); }, wait: 18 },
+  { id: 'sites', view: 'all', tool: 'town', t: ['Do it from the dams to the sea', 'அணை முதல் கடல் வரை செய்யுங்கள்'],
+    p: ['Open River factories. Add all of them, then put a filter at each one.', 'ஆற்றோர ஆலைகளைத் திறந்து, எல்லாவற்றையும் சேர்த்து, ஒவ்வொன்றுக்கும் வடிகட்டி வையுங்கள்.'],
+    w: ['Every factory gives back clean water before the next place uses it. Follow the water to see it.', 'அடுத்த ஊர் பயன்படுத்தும் முன், ஒவ்வொரு ஆலையின் நீரும் சுத்தமாகிறது.'],
+    ok: S => Object.values(S.towns).every(l => l > 1), do: L => { L.view('all'); L.later(1, () => L.setAll(0)); L.later(7, () => L.view('TH')); L.later(11, () => L.setAll(3)); L.later(16, () => L.view('all')); }, wait: 20 },
   { id: 'nino', view: 'village', tool: 'climate', t: ['Now bring El Niño', 'இப்போது எல் நினோவைக் கொண்டு வாருங்கள்'],
     p: ['Open El Niño. Set the sea warming to 2.3 or more.', 'எல் நினோ பட்டனில் கடல் வெப்பத்தை 2.3-க்கு உயர்த்துங்கள்.'],
     w: ['The rain fails, but the filtered river keeps lakes and fields alive.', 'மழை பொய்த்தாலும், வடிகட்டிய ஆறு ஏரிகளையும் வயல்களையும் காக்கிறது.'],
@@ -106,5 +110,6 @@ const FAQ = [
   [['bacteria', 'bio', 'air'], 'Bacteria eat organic waste. They need air and a pH from 6 to 10. Chromium kills them, so the limestone comes first.'],
   [['germ', 'uv', 'e. coli', 'virus'], 'Sand and reeds hold most germs. UV light then kills what is left.'],
   [['lake', 'shield', 'store', 'field'], 'Six village lakes hold weeks of water. Each lake feeds two fields. The El Niño shield number shows how healthy the fields are after 90 very dry days.'],
-  [['tiruppur', 'karur', 'town', 'city'], 'Tiruppur sends its water into the Noyyal above the big filter. Erode, Karur and Tiruchirappalli can each get a smaller filter in their own river. Open Towns to try it.']
+  [['tiruppur', 'karur', 'town', 'city'], 'Tiruppur sends its water into the Noyyal above the big filter. Erode, Karur and Tiruchirappalli can each get a smaller filter in their own river. Open River factories to try it.'],
+  [['other factories', 'more factories', 'along the river', 'dams to the sea', 'mettur factories', 'whole river'], 'Twelve example factory areas stand from Mettur to Poompuhar. The places are real, the factories are examples. Each one gets its own filter inside the river, just below its pipe. So dirty water never travels on to the next place.']
 ];

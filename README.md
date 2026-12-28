@@ -35,13 +35,15 @@ A 3D map of the Cauvery basin, about 380 × 220 km, from the hills to the Bay of
 - **Government waste site:** trucks take the mud, used carbon and salt to lined pits. Full pits are covered and planted.
 - **Villages:** three small rivers carry the filtered water to six lakes and twelve fields.
 - **Dams:** Mettur, Bhavanisagar and Amaravathi in their real places, with levels, gates and canals.
-- **Pollution:** factories in SIPCOT Perundurai and four towns. Change pH, salt, dye, chemicals and chromium.
+- **Pollution:** factories in SIPCOT Perundurai. Change pH, salt, dye, chemicals and chromium.
+- **River factories:** twelve example factory areas and four cities, from Mettur to Poompuhar. Each one can get its own filter in the river. "Follow the water" shows the whole way in 16 stops.
+- **Real view:** walk, fly a drone, ride a waste truck or float in a round boat, by day or night, in rain or mist. Double tap and hold turns the map around that place.
 - **El Niño:** warm the sea and compare 60 days with and without the system.
 
-It has a 21-step guided build in English and Tamil, a full demo that runs by itself, and challenges. The neural networks from `model/` run inside it.
+It has a 22-step guided build in English and Tamil, a full demo that runs by itself, and challenges. The neural networks from `model/` run inside it.
 
 **What is real:** land heights ([AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)), rivers, canals, lakes and coast (© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL, through [Overture Maps](https://overturemaps.org)), satellite land colours and land cover ([ESA WorldCover 2021](https://esa-worldcover.org), CC BY 4.0, contains modified Copernicus Sentinel data), published dam levels, and daily river flow from [Open-Meteo](https://open-meteo.com) (GloFAS model) when there is internet.
-**What is simulated:** factory and town water, filter results and crop growth. The river filter and the waste site are proposals, not real places. Dams, filter and buildings are drawn bigger than real, and heights 4 times taller.
+**What is simulated:** factory and town water, filter results and crop growth. The river filters and the waste site are proposals. The factory areas along the rivers are examples, not real companies. Dams, filter and buildings are drawn bigger than real, and heights 4 times taller.
 
 On GitHub or offline, the lab's guide gives set answers. Live AI chat works only when it is opened as a Claude artifact.
 
