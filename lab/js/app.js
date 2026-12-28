@@ -322,7 +322,7 @@ function preset(k) {
   if (k === 'worn') { s.factories[0] = newFac('textile'); s.factories[1] = newFac('bleach'); s.factories[5] = newFac('textile'); s.towns.T = 0; full(); opt(); open_(); s.filter.L[4].wear = 0.92; s.filter.L[5].wear = 0.88; s.store = 2990; s.lakes.forEach(l => { l.fill = 0.5; }); }
   if (k === 'flood') { s.auto = false; s.nino = 0; for (const d of DK) Object.assign(s.dams[d], { ft: Sim.DAMS[d].full * 0.992, sluice: 0, canal: 0 }); } return s; }
 // The control room site sits beside this lab in the repo and on the published site, but not in the offline copy.
-const HOME = !/\/lab\/(index\.html)?$/.test(location.pathname) ? null : /\.github\.io$/.test(location.hostname) ? '../' : '../web/index.html';
+const HOME = !/\/lab\/(index\.html)?$/.test(location.pathname) ? null : location.protocol !== 'file:' ? '../' : '../web/index.html';
 function goHome() { save(); location.href = HOME; }
 
 function menu() {
