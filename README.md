@@ -49,10 +49,10 @@ Built with three.js (MIT), GSAP (standard free licence) and the Anek fonts (OFL)
 
 ## Web app pages
 
-1. **3D map:** dams, rivers and canals, with untreated waste shown in red and clean water in green.
-2. **Workflow:** click Sense, Collect, Predict, Treat or Supply to see each phase working live.
+1. **3D map:** dams, rivers and canals, with untreated waste in red, the filter inside the river, and filtered water in green.
+2. **Workflow:** click Sense, Collect, Predict, Filter or Supply to see each phase working live.
 3. **Pollution:** gauges for each outlet and river point, plus an AI pollution analyst that returns a structured report.
-4. **Wastewater:** an animated treatment plant, a 24-hour inflow chart, how much each stage removes, and the sources.
+4. **River filter:** the river passing nine layers, trucks to the government waste site, a 24-hour inflow chart and the sources.
 5. **Dams:** water levels for Bhavanisagar and Kodiveri.
 6. **AI model:** live neural-network inference, training metrics, and in-browser fine-tuning on your own CSV.
 7. **Predictions:** a live prediction stream, a 12-hour forecast, and download as CSV, JSON or a report.
