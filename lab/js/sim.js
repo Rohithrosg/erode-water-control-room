@@ -59,17 +59,27 @@ const blank = () => ({
   dump: { built: false, cell: 0, fill: 0, done: 0 }, trucks: 0,
   canals: { A: 0, B: 0, C: 0 }, lakes: Array.from({ length: 6 }, () => ({ fill: 0.12, out: 0, w: copyW(RIVER) })), // three village rivers, two lakes on each, two fields on each lake
   fields: Array.from({ length: 12 }, plot), zones: Array.from({ length: 4 }, plot),
-  towns: { E: null, T: null, K: null, R: null }, // null: not added. 0: untreated. 1 to 3: size of the river filter at the town
+  towns: Object.fromEntries(Object.keys(TOWNS).map(k => [k, null])), // null: not added. 0: untreated. 1 to 3: size of the river filter at the town
   gw: 0.08, // groundwater pollution 0..1
   tot: { clean: 0, dirty: 0, waste: 0 }
 });
+const KINDS = {
+  chem: ['Chemicals', { ph: 4.6, tds: 4200, cod: 900, bod: 200, tss: 260, col: 220, cr: 1.5, ec: 10000 }], paper: ['Paper', { ph: 7.9, tds: 2200, cod: 1200, bod: 380, tss: 600, col: 700, cr: 0.05, ec: 20000 }],
+  dye: ['Cloth dyeing', { ph: 9.4, tds: 5600, cod: 800, bod: 240, tss: 220, col: 1100, cr: 0.2, ec: 20000 }], leather: ['Leather', { ph: 8.3, tds: 9000, cod: 2800, bod: 1100, tss: 1200, col: 500, cr: 24, ec: 90000 }],
+  food: ['Rice and food', { ph: 6.2, tds: 1500, cod: 2600, bod: 1500, tss: 500, col: 220, cr: 0.01, ec: 600000 }], fish: ['Fish and ice', { ph: 6.8, tds: 3200, cod: 2100, bod: 1300, tss: 620, col: 160, cr: 0.01, ec: 900000 }]
+}, KIND = kind => ({ kind, w: KINDS[kind][1] });
 // Town wastewater. Flows and strengths are model values, not measurements.
 const TOWNS = {
   E: { n: 'Erode', q: 45, w: { ph: 7.9, tds: 1500, cod: 420, bod: 160, tss: 220, col: 350, cr: 0.05, ec: 500000 } },
   T: { n: 'Tiruppur', q: 80, w: { ph: 9.1, tds: 5200, cod: 700, bod: 220, tss: 240, col: 900, cr: 0.2, ec: 100000 } },
   K: { n: 'Karur', q: 30, w: { ph: 8.8, tds: 4600, cod: 620, bod: 190, tss: 210, col: 760, cr: 0.2, ec: 120000 } },
-  R: { n: 'Tiruchirappalli', q: 70, w: { ph: 7.4, tds: 900, cod: 450, bod: 220, tss: 260, col: 120, cr: 0.02, ec: 800000 } }
+  R: { n: 'Tiruchirappalli', q: 70, w: { ph: 7.4, tds: 900, cod: 450, bod: 220, tss: 260, col: 120, cr: 0.02, ec: 800000 } },
+  // Factory areas from the dams to the sea. The places are real, the factories are examples. r: the river part they stand on.
+  M: { n: 'Mettur', r: 'c1', q: 16, ...KIND('chem') }, G: { n: 'Sathyamangalam', r: 'b', q: 14, ...KIND('paper') }, B: { n: 'Bhavani', r: 'b', q: 14, ...KIND('dye') }, P: { n: 'Kodumudi', r: 'c2', q: 18, ...KIND('food') },
+  U: { n: 'Pugalur', r: 'c3', q: 22, ...KIND('paper') }, D: { n: 'Dharapuram', r: 'a', q: 6, ...KIND('leather') }, Y: { n: 'Kulithalai', r: 'c4', q: 16, ...KIND('dye') }, L: { n: 'Lalgudi', r: 'k', q: 14, ...KIND('food') },
+  J: { n: 'Thanjavur', r: 'c5', q: 14, ...KIND('food') }, H: { n: 'Kumbakonam', r: 'c5', q: 12, ...KIND('dye') }, Z: { n: 'Chidambaram', r: 'k', q: 16, ...KIND('chem') }, N: { n: 'Poompuhar', r: 'c5', q: 12, ...KIND('fish') }
 };
+const TOWNK = ['E', 'T', 'K', 'R'], SITEK = Object.keys(TOWNS).filter(k => TOWNS[k].kind); // SITEK is in order, from the dams to the sea
 const LEVELS = [
   { n: 'No filter', k: {} },
   { n: 'Small: first 3 layers', k: { tds: 1, cod: 0.75, bod: 0.75, tss: 0.25, col: 0.85, cr: 0.3, ec: 0.6 } },
@@ -141,11 +151,11 @@ function solve(S) {
     const gone = o.sluice + o.spill + o.canal; if (S.auto && lv >= 0.975) o.take = Math.max(0, o.inflow - gone); else if (d.ft >= D.full - 0.02) o.over = Math.max(0, o.inflow - gone);
     o.release = o.sluice + o.spill + o.over;
   }
-  const town = t => S.towns[t] === null ? { q: 0, w: RIVER } : { q: TOWNS[t].q, w: townWater(t, S.towns[t]) }, riv = c => ({ q: c * MLD_PER_CUSEC, w: RIVER });
+  const town = t => S.towns[t] === null ? { q: 0, w: RIVER } : { q: TOWNS[t].q, w: townWater(t, S.towns[t]) }, riv = c => ({ q: c * MLD_PER_CUSEC, w: RIVER }), at = id => SITEK.filter(k => TOWNS[k].r === id && S.towns[k] !== null).map(town);
   const set = (k, L) => { const x = mix(L); return R.reach[k] = { q: x.q, cusec: x.q / MLD_PER_CUSEC, w: x.w, score: riverScore(x.w) }; };
   // Noyyal: every factory drain and Tiruppur join it before the filter. In a drought there is little rain water left in it.
   R.fac = S.factories.map(f => f && { q: f.q, w: f.w }); const fac = R.fac.filter(Boolean); R.drain = mix(fac);
-  const n = set('n', [riv(60 * R.rain ** 1.4), town('T'), ...fac]), F = S.filter; R.waste = n.q - 60 * R.rain ** 1.4 * MLD_PER_CUSEC; R.solid = fac.reduce((a, f) => a + f.q * 0.4, 0); // R.waste: used water in the river. R.solid: drums and dry waste of the factories, tonnes a day
+  const n = set('n', [riv(60 * R.rain ** 1.4), town('T'), ...fac]), F = S.filter; R.waste = n.q - 60 * R.rain ** 1.4 * MLD_PER_CUSEC; R.solid = fac.reduce((a, f) => a + f.q * 0.4, 0); R.site = SITEK.reduce((a, k) => a + (S.towns[k] === null ? 0 : TOWNS[k].q * (0.2 + 0.15 * S.towns[k])), 0); R.solid += R.site; // R.waste: used water in the river. R.solid: drums and dry waste of the factories, tonnes a day
   const flt = R.flt = F.built ? runFilter(F, n.q, n.w) : null, pool = flt ? { q: flt.q, w: flt.w } : { q: n.q * 0.6, w: n.w };
   // waste: trucks carry it from the factories and the filter to the government site
   const canGo = S.dump.built && S.dump.cell < 3 ? S.trucks * TRUCK_T : 0; R.make = R.solid + (flt ? flt.waste : 0); R.haul = Math.min(canGo, R.make + (S.store > 1 ? canGo : 0)); R.over = S.store >= STORE_T - 1 ? Math.max(0, R.make - R.haul) : 0;
@@ -158,15 +168,15 @@ function solve(S) {
   R.pool = { q: pool.q, w: pool.w, used, bad: pool.q > 0.01 ? judge(pool.w) : [] };
   R.field = S.fields.map((_, i) => { const l = R.lake[i >> 1], w = S.lakes[i >> 1].w, q = l.out / 2; return { q, w, bad: q > 0.01 ? l.bad : [], sat: clamp(q / R.need, 0, 1) }; });
   // the river network, from the hills to the sea
-  const c1 = set('c1', [riv(150 + R.dam.M.release)]), b = set('b', [riv(120 + R.dam.B.release)]), c2 = set('c2', [c1, b, town('E')]);
-  const n2 = set('n2', flt ? [{ q: Math.max(0, flt.q - used), w: flt.w }, { q: flt.by, w: n.w }] : [{ q: n.q - used, w: n.w }]), c3 = set('c3', [c2, n2]), a = set('a', [riv(80 + R.dam.A.release), town('K')]), c4 = set('c4', [c3, a]), all = mix([c4, town('R')]);
-  const need = ZONES[3].need * (1 + 0.12 * S.nino), qAll = all.q / MLD_PER_CUSEC, qk = 0.12 * qAll + 0.85 * Math.max(0, 0.88 * qAll - need * 1.1); set('k', [{ q: qk * MLD_PER_CUSEC, w: all.w }]); const c5 = set('c5', [{ q: (qAll - qk) * MLD_PER_CUSEC, w: all.w }]);
+  const c1 = set('c1', [riv(150 + R.dam.M.release), ...at('c1')]), b = set('b', [riv(120 + R.dam.B.release), ...at('b')]), c2 = set('c2', [c1, b, town('E'), ...at('c2')]);
+  const n2 = set('n2', flt ? [{ q: Math.max(0, flt.q - used), w: flt.w }, { q: flt.by, w: n.w }] : [{ q: n.q - used, w: n.w }]), c3 = set('c3', [c2, n2, ...at('c3')]), a = set('a', [riv(80 + R.dam.A.release), town('K'), ...at('a')]), c4 = set('c4', [c3, a, ...at('c4')]), all = mix([c4, town('R')]);
+  const need = ZONES[3].need * (1 + 0.12 * S.nino), qAll = all.q / MLD_PER_CUSEC, qk = 0.12 * qAll + 0.85 * Math.max(0, 0.88 * qAll - need * 1.1); const kr = set('k', [{ q: qk * MLD_PER_CUSEC, w: all.w }, ...at('k')]); const c5 = set('c5', [{ q: (qAll - qk) * MLD_PER_CUSEC, w: all.w }, ...at('c5')]);
   R.zone = ZONES.map((z, i) => { const nd = z.need * (1 + 0.12 * S.nino), got = z.dam ? R.dam[z.dam].canal : c5.cusec * 0.9, x = z.dam ? RIVER : c5.w; return { q: Math.min(got, nd), need: nd, w: x, bad: z.dam ? [] : judge(x), sat: clamp(got / nd, 0, 1) }; });
-  const left = Math.max(0, c5.cusec - R.zone[3].q); R.reach.sea = { cusec: left + qk, w: all.w, score: riverScore(all.w) };
-  const L = [n2, c3, c4, c5].map(x => x.score); R.score = Math.round(0.5 * Math.min(...L) + 0.5 * L.reduce((x, y) => x + y, 0) / 4);
+  const left = Math.max(0, c5.cusec - R.zone[3].q); { const x = mix([{ q: left, w: c5.w }, { q: qk, w: kr.w }]); R.reach.sea = { cusec: left + qk, w: x.w, score: riverScore(x.w) }; }
+  const L = [n2, c3, c4, c5].map(x => x.score); R.score = Math.round(0.5 * Math.min(...L, kr.score, b.score, a.score) + 0.5 * L.reduce((x, y) => x + y, 0) / 4);
   // what leaks to the ground and the wells. Good lakes push clean water down.
   let leak = (100 - R.score) / 260; if (R.solid > 0.5 && !(canGo > R.solid * 0.9)) leak += 0.45; if (R.over > 0) leak += 0.3; S.lakes.forEach((l, i) => { leak += R.lake[i].bad.length ? 0.2 * l.fill : -0.05 * l.fill; }); R.leak = leak;
-  R.raw = (flt ? (judge(n.w).length ? flt.by : 0) + (flt.bad.length ? flt.q : 0) : judge(n.w).length ? R.waste : 0) + ['E', 'K', 'R'].reduce((x, t) => x + (S.towns[t] === 0 ? TOWNS[t].q : 0), 0);
+  R.raw = (flt ? (judge(n.w).length ? flt.by : 0) + (flt.bad.length ? flt.q : 0) : judge(n.w).length ? R.waste : 0) + Object.keys(TOWNS).filter(t => t !== 'T').reduce((x, t) => x + (S.towns[t] === 0 ? TOWNS[t].q : 0), 0);
   return R;
 }
 const copy = S => JSON.parse(JSON.stringify(S));
@@ -227,6 +237,6 @@ function shield(S0, days = 90) {
   return { on: run(true), off: run(false) };
 }
 
-const api = { clamp, DAMS, TOWNS, LEVELS, ZONES, LAYERS, LAKE_ML, STORE_T, TRUCK_T, CELL_T, townWater, crops, avg, KEYS, PARAMS, LIMIT, RIVER_LIMIT, RIVER, FACTORY, newLayer, blank, solve, step, judge, riverScore, rain, volOf, ftOf, makeModel, optimise, forecast, shield, mix };
+const api = { clamp, DAMS, TOWNS, TOWNK, SITEK, KINDS, LEVELS, ZONES, LAYERS, LAKE_ML, STORE_T, TRUCK_T, CELL_T, townWater, crops, avg, KEYS, PARAMS, LIMIT, RIVER_LIMIT, RIVER, FACTORY, newLayer, blank, solve, step, judge, riverScore, rain, volOf, ftOf, makeModel, optimise, forecast, shield, mix };
 if (typeof module !== 'undefined') module.exports = api; else window.Sim = api;
 })();
