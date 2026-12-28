@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Erode Water Lab</title>
-<meta name="claude:search" content="A game-like 3D water lab on a real map of Tamil Nadu, 380 by 220 km, from the hills to the Bay of Bengal. The player builds three dams (Mettur, Bhavanisagar, Amaravathi), opens gates, sends water down the Cauvery, Bhavani, Amaravathi and Noyyal rivers to the sea, adds SIPCOT factories, builds a nine step filter line, and separates three water levels for roads, washing and farm fields. Has live river flow, town filter plants, guided missions, a full auto demo, an El Niño slider, a neural network water checker and an AI guide. Also called a water treatment simulator or serious game.">
+<meta name="claude:search" content="A game-like 3D water lab on a real satellite map of Tamil Nadu, 380 by 220 km, from the hills to the Bay of Bengal. Main theme: reduce the effects of El Niño. One big filter with nine layers stands inside the flowing Noyyal river, below the SIPCOT factories and Tiruppur, and no chemicals are added. The filtered water, good for everything except drinking, runs through three small rivers into six village lakes and twelve crop fields. Trucks take the waste to a government chemical waste site. Also has three dams (Mettur, Bhavanisagar, Amaravathi), live river flow, an El Niño slider and shield score, a guided build, a full auto demo, a neural network water checker and an AI guide. Also called a water treatment simulator or serious game.">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body class="intro">
@@ -14,7 +14,7 @@
 <section id="start">
   <div class="plate">
     <h1 id="stT">Erode Water Lab</h1>
-    <p id="stP">Three dams. Real rivers. One huge map to the sea. Clean the factory water step by step and send it to the fields.</p>
+    <p id="stP">El Niño dries Tamil Nadu. Put one big filter inside the flowing river, clean the water layer by layer, and keep villages, lakes and fields alive.</p>
     <p id="load" role="status"><i></i><span>Loading the 3D map</span></p>
     <div id="stB" hidden>
       <button class="go" id="bGuide">Start the guided build</button>
@@ -24,7 +24,7 @@
       <button id="bCont" hidden>Continue my last build</button>
       <button id="bBack" hidden>Back to the control room</button>
     </div>
-    <p class="small" id="stN">Team VISION NEXTAI, HACKGEN 1.0. Real land, rivers and coast. Dams and buildings are drawn bigger than real. Water numbers come from a simulation. Map data © OpenStreetMap contributors, ESA WorldCover.</p>
+    <p class="small" id="stN">Team VISION NEXTAI, HACKGEN 1.0. Real satellite land, rivers and coast. Dams, filter and buildings are drawn bigger than real. Water numbers come from a simulation. Map data © OpenStreetMap contributors, ESA WorldCover, Copernicus Sentinel-2.</p>
   </div>
 </section>
 
@@ -60,6 +60,7 @@
 <script src="js/wq-model.js"></script>
 <script src="js/models.js"></script>
 <script src="js/geo.js"></script>
+<script src="js/pics.js"></script>
 <script src="js/sim.js"></script>
 <script src="js/world.js"></script>
 <script src="js/stage.js"></script>

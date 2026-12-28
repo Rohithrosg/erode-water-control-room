@@ -1,5 +1,5 @@
 /* Water Lab simulation. Pure functions: no DOM, no 3D. Used by the page and by the tests.
-   Units: river flow in cusecs, plant flow in MLD (million litres a day), quality in mg/L.
+   Units: dam flow in cusecs, river filter flow in MLD (million litres a day), quality in mg/L.
    mg/L x MLD = kg per day. */
 (() => {
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -23,46 +23,45 @@ const PARAMS = {
   cr:  { n: 'Chromium', u: 'mg/L', max: 60 },
   ec:  { n: 'Germs (E. coli)', u: 'per 100 mL', max: 1000000 }
 };
-// What the clean tank must meet before it may go to crops.
+// What the filtered water must meet before it may go to lakes and crops. It is never meant for drinking.
 const LIMIT = { phLo: 6.5, phHi: 8.5, tds: 2000, cod: 250, bod: 30, tss: 100, col: 150, cr: 0.1, ec: 1000 };
-// Lower grades of water have their own jobs, so they have their own limits. These two sets are choices made for this model.
-const USE1 = { phLo: 6, phHi: 9, tds: 12000, cod: 1200, bod: 500, tss: 150, col: 900, cr: 2, ec: 200000 }; // road dust, no contact
-const USE2 = { phLo: 6.5, phHi: 8.7, tds: 9000, cod: 250, bod: 30, tss: 30, col: 150, cr: 0.5, ec: 1000 }; // washing, toilets, fire service
-const RIVER_LIMIT = { phLo: 6.5, phHi: 8.5, tds: 500, cod: 30, bod: 3, tss: 60, col: 30, cr: 0.05, ec: 2500 };
+const RIVER_LIMIT = { phLo: 6.5, phHi: 8.5, tds: 1500, cod: 75, bod: 15, tss: 60, col: 50, cr: 0.1, ec: 2500 };
 const RIVER = { ph: 7.6, tds: 260, cod: 10, bod: 1.6, tss: 22, col: 8, cr: 0.004, ec: 200 };
-const POND = { ph: 8.7, tds: 720, cod: 85, bod: 32, tss: 140, col: 70, cr: 0.02, ec: 3000 };
 const FACTORY = {
   textile:  { n: 'Textile dyeing unit', src: 'textile_dyeing', q: 30, w: { ph: 10.2, tds: 6200, cod: 950, bod: 310, tss: 320, col: 1300, cr: 0.6, ec: 30000 } },
   tannery:  { n: 'Leather tannery', src: 'tannery', q: 14, w: { ph: 4.2, tds: 8200, cod: 1750, bod: 720, tss: 900, col: 520, cr: 38, ec: 90000 } },
   chemical: { n: 'Chemical works', src: 'chemical', q: 18, w: { ph: 2.9, tds: 5200, cod: 820, bod: 260, tss: 240, col: 260, cr: 4, ec: 8000 } },
   bleach:   { n: 'Bleaching unit', src: 'bleaching', q: 20, w: { ph: 9.6, tds: 3600, cod: 420, bod: 150, tss: 260, col: 180, cr: 0.1, ec: 20000 } }
 };
-const UNITS = {
-  screen: { n: 'Screen', does: 'A mesh catches cloth, fibre and big pieces.' },
-  neutral: { n: 'pH balancing tank', does: 'Lime or acid brings the pH near 7.', key: 'dose', min: -100, max: 100, step: 1, def: 0 },
-  coag: { n: 'Alum mixing tank', does: 'Alum makes dirt, dye and chromium stick together as flakes.', key: 'alum', min: 0, max: 600, step: 5, def: 0 },
-  settle: { n: 'Settling tank', does: 'The flakes sink and leave as sludge.', key: 'hours', min: 0.5, max: 6, step: 0.5, def: 1 },
-  bio: { n: 'Living bacteria tank', does: 'Bacteria eat the organic waste. They need air.', key: 'air', min: 0, max: 100, step: 1, def: 10 },
-  filter: { n: 'Sand and carbon filter', does: 'You stack the layers. Sand stops fine dirt, carbon stops colour and smell.' },
-  uf: { n: 'Fine membrane (UF)', does: 'Thousands of hollow threads with tiny holes stop the last dirt and almost all germs. It protects the RO.', key: 'press', min: 10, max: 100, step: 1, def: 30 },
-  ro: { n: 'Reverse osmosis', does: 'A membrane separates the water: clean water on one side, salty brine on the other.', key: 'recovery', min: 40, max: 90, step: 1, def: 60 },
-  uv: { n: 'UV light', does: 'Ultraviolet lamps kill the germs that are left. No chemical is added.', key: 'lamp', min: 0, max: 100, step: 1, def: 0 }
-};
-const UNIT_ORDER = ['screen', 'neutral', 'coag', 'settle', 'bio', 'filter', 'uf', 'ro', 'uv'];
-const newUnit = t => { const u = { t }; if (UNITS[t].key) u[UNITS[t].key] = UNITS[t].def; if (t === 'filter') { u.layers = []; u.clog = 0; } return u; };
+/* The nine layers of the filter that stands in the river, in the order the water meets them. v is the one dial of a layer.
+   cap: how many MLD can pass. Nothing is poured into the water: only stone, air, plants, sand, carbon, a membrane and light. */
+const LAYERS = [
+  { k: 'rack', n: 'Trash rack', does: 'Steel bars stop cloth, plastic and branches. A rake lifts them out.', dial: 'Rake speed', u: '%', min: 0, max: 100, step: 1, def: 30, cap: v => 320 + v * 8 },
+  { k: 'settle', n: 'Settling pool', does: 'The river slows down. Mud and heavy dirt sink to the floor.', dial: 'Time in the pool', u: 'hours', min: 1, max: 12, step: 0.5, def: 2, cap: v => 2700 / v },
+  { k: 'lime', n: 'Limestone wall', does: 'Water passes through broken limestone. Acid is calmed and chromium turns solid.', dial: 'Wall thickness', u: 'm', min: 0.5, max: 4, step: 0.1, def: 1.5, cap: v => 900 / (0.8 + 0.3 * v) },
+  { k: 'bio', n: 'Air and bacteria', does: 'Air bubbles feed natural bacteria on stones. They eat the organic waste.', dial: 'Air', u: '%', min: 0, max: 100, step: 1, def: 12, cap: () => 640 },
+  { k: 'sand', n: 'Sand wall', does: 'Fine sand stops fine dirt and many germs.', dial: 'Wall thickness', u: 'm', min: 0.3, max: 3, step: 0.1, def: 1, cap: (v, l) => 760 / (0.6 + 0.7 * v) * (1 - 0.65 * l.wear) },
+  { k: 'carbon', n: 'Coconut carbon wall', does: 'Carbon from coconut shells holds dye colour, smell and chemicals.', dial: 'Wall thickness', u: 'm', min: 0.3, max: 3, step: 0.1, def: 0.6, cap: v => 760 / (0.6 + 0.6 * v) },
+  { k: 'reed', n: 'Reed bed', does: 'Reeds and their roots drink up what is left and keep the water alive.', dial: 'Reeds planted', u: '%', min: 0, max: 100, step: 1, def: 20, cap: v => 650 - v * 1.2 },
+  { k: 'salt', n: 'Salt membrane', does: 'A part of the water goes through membranes that hold back salt. It runs on solar power.', dial: 'Share of the water', u: '%', min: 0, max: 80, step: 1, def: 5, cap: () => 700 },
+  { k: 'uv', n: 'UV light', does: 'Strong light kills the germs that are left.', dial: 'Lamp power', u: '%', min: 0, max: 100, step: 1, def: 5, cap: () => 900 }
+];
+const newLayer = i => ({ v: LAYERS[i].def, wear: 0 }); // wear: sand gets blocked, carbon gets used up
 
+const LAKE_ML = 500, STORE_T = 3000, TRUCK_T = 150, CELL_T = 90000; // lake size, waste yard at the filter, what one truck moves in a day, one lined cell
 const plot = () => ({ moist: 0.35, health: 0.35, salt: 0 });
 const blank = () => ({
-  v: 2, day: 0, auto: true, // auto: the canal takes the extra when a dam is nearly full
+  v: 3, day: 0, auto: true, // auto: the canal takes the extra when a dam is nearly full
   dams: Object.fromEntries(Object.entries(DAMS).map(([k, D]) => [k, { built: false, ft: 0, sluice: 0, canal: 0, gates: Array(D.gates).fill(0), hold: false }])),
   nino: 0, live: null, // live: today's inflow for each dam, in cusecs
-  factories: Array(8).fill(null), units: Array(9).fill(null), evap: false, yard: false,
-  tap1: 0.2, tap2: 0.3, // share of water taken out after settling and after the sand filter
-  pipes: [], // {id, from, to, v: 0..1}
-  fields: Array.from({ length: 6 }, plot), zones: Array.from({ length: 4 }, plot),
-  towns: { E: null, T: null, K: null, R: null }, // null: not added. 0: untreated. 1 to 3: level of the town filter plant
+  factories: Array(8).fill(null),
+  filter: { built: false, gate: 100, L: Array(9).fill(null) }, store: 0, // store: tonnes of waste waiting beside the filter
+  dump: { built: false, cell: 0, fill: 0, done: 0 }, trucks: 0,
+  canals: { A: 0, B: 0, C: 0 }, lakes: Array.from({ length: 6 }, () => ({ fill: 0.12, out: 0, w: copyW(RIVER) })), // three village rivers, two lakes on each, two fields on each lake
+  fields: Array.from({ length: 12 }, plot), zones: Array.from({ length: 4 }, plot),
+  towns: { E: null, T: null, K: null, R: null }, // null: not added. 0: untreated. 1 to 3: size of the river filter at the town
   gw: 0.08, // groundwater pollution 0..1
-  tot: { clean: 0, dirty: 0, salt: 0, sludge: 0, reuse: 0 }
+  tot: { clean: 0, dirty: 0, waste: 0 }
 });
 // Town wastewater. Flows and strengths are model values, not measurements.
 const TOWNS = {
@@ -73,9 +72,9 @@ const TOWNS = {
 };
 const LEVELS = [
   { n: 'No filter', k: {} },
-  { n: 'Basic: settle only', k: { tds: 1, cod: 0.6, bod: 0.65, tss: 0.35, col: 0.6, cr: 0.5, ec: 0.5 } },
-  { n: 'Normal: bacteria and sand', k: { tds: 1, cod: 0.15, bod: 0.1, tss: 0.06, col: 0.15, cr: 0.2, ec: 0.002 } },
-  { n: 'High: membranes and UV', k: { tds: 0.06, cod: 0.03, bod: 0.02, tss: 0.01, col: 0.02, cr: 0.03, ec: 0.000001 } }
+  { n: 'Small: first 3 layers', k: { tds: 1, cod: 0.75, bod: 0.75, tss: 0.25, col: 0.85, cr: 0.3, ec: 0.6 } },
+  { n: 'Medium: 7 layers', k: { tds: 1, cod: 0.15, bod: 0.1, tss: 0.06, col: 0.15, cr: 0.2, ec: 0.002 } },
+  { n: 'Full: all 9 layers', k: { tds: 0.06, cod: 0.03, bod: 0.02, tss: 0.01, col: 0.02, cr: 0.03, ec: 0.000001 } }
 ];
 const townWater = (t, l) => { const w = copyW(TOWNS[t].w), k = LEVELS[l].k; for (const p of KEYS) w[p] *= k[p] ?? 1; if (l) w.ph = clamp(w.ph, 6.8, 8.4); return w; };
 // Real farm areas. need: cusecs in a normal year, model values.
@@ -93,60 +92,31 @@ function mix(list) { // [{q, w}] weighted by flow
 const rain = nino => clamp(1 - 0.22 * nino, 0.2, 1.1);
 const gateFlow = (ft, o, D) => { const head = Math.max(0, ft - D.sill), h = Math.min((D.full - D.sill) * o, head); return 0.62 * D.wide * h * Math.sqrt(64.4 * Math.max(0, head - h / 2)); };
 
-// One treatment unit. Returns the water that leaves, plus what was separated out.
-function runUnit(u, q, w0, floc0) {
-  const w = copyW(w0), f = { ...floc0 }, out = { q, sludge: 0, brineQ: 0, brine: null, note: '' };
-  const all = k => w[k] + (f[k] || 0);
-  switch (u.t) {
-    case 'screen': out.sludge = q * w.tss * 0.32; w.tss *= 0.68; w.bod *= 0.95; w.cod *= 0.96; break;
-    case 'neutral': w.ph = clamp(w.ph + u.dose * 0.07, 1, 13.5); w.tds += Math.abs(u.dose) * 3;
-      out.note = w.ph < 6.5 ? 'Still acidic. Add lime.' : w.ph > 8.6 ? 'Too alkaline. Add acid.' : 'pH is in the safe band.'; break;
-    case 'coag': {
-      const opt = 60 + w.tss * 0.25 + w.col * 0.12, r = u.alum / opt;
-      const win = Math.exp(-(((w.ph - 7.7) / 1.7) ** 2));
-      const e = (1 - Math.exp(-2.6 * r)) * win * (r > 1.7 ? Math.max(0.6, 1 - (r - 1.7) * 0.25) : 1);
-      const take = (k, c) => { const d = w[k] * c * e; w[k] -= d; f[k] = (f[k] || 0) + d; };
-      take('tss', 0.94); take('col', 0.88); take('cod', 0.42); take('bod', 0.3); take('cr', 0.985);
-      w.ph = clamp(w.ph - u.alum * 0.0012, 1, 13.5); w.tds += u.alum * 0.6; f.alum = (f.alum || 0) + u.alum * 0.45 * win;
-      out.note = win < 0.6 ? 'Alum works poorly at this pH. Balance the pH first.' : r < 0.6 ? 'Needs more alum.' : r > 1.7 ? 'Too much alum.' : 'Good flakes are forming.'; break; }
-    case 'settle': {
-      const e = 1 - Math.exp(-u.hours * 1.25); let s = 0;
-      for (const k of KEYS) if (f[k]) { s += (k === 'tss' ? 1 : k === 'cod' ? 0.6 : k === 'col' ? 0.1 : k === 'cr' ? 2 : 0) * f[k] * e; f[k] *= 1 - e; }
-      if (f.alum) { s += f.alum * e; f.alum *= 1 - e; }
-      const d = w.tss * 0.4 * e; w.tss -= d; out.sludge = q * (s + d);
-      out.note = e < 0.85 ? 'Give the flakes more time to sink.' : 'The flakes are sinking well.'; break; }
-    case 'bio': {
-      const ph = clamp(1 - Math.max(0, 6 - w.ph, w.ph - 9) * 0.9, 0, 1), cr = 1 / (1 + (all('cr') / 6) ** 2), salt = 1 / (1 + (w.tds / 17000) ** 4);
-      const life = ph * cr * salt, e = 0.95 * (1 - Math.exp(-u.air / 24)) * life; out.life = life;
-      out.sludge = q * w.bod * e * 0.4; w.bod *= 1 - e; w.cod *= 1 - 0.78 * e; w.col *= 1 - 0.2 * e; w.tss += 12 * e;
-      out.note = life < 0.5 ? (ph < 0.6 ? 'The bacteria are dying: wrong pH.' : cr < 0.6 ? 'The bacteria are dying: chromium is poisoning them.' : 'The bacteria are dying: too much salt.') : u.air < 14 ? 'The bacteria need more air.' : 'The bacteria are healthy.'; break; }
-    case 'filter': {
-      const L = u.layers, has = t => L.filter(x => x === t).length, good = L[L.length - 1] === 'gravel' ? 1 : 0.55;
-      const c = 1 - (u.clog || 0) * 0.5, sand = has('sand'), carb = has('carbon');
-      const eS = (1 - Math.pow(0.17, sand)) * good * c, eC = (1 - Math.pow(0.2, carb)) * good * c;
-      out.load = (all('tss') + (f.alum || 0)) * (sand ? 1 : 0.2);
-      for (const k of KEYS) if (f[k]) f[k] *= 1 - eS; if (f.alum) f.alum *= 1 - eS;
-      out.sludge = q * all('tss') * eS * 0.5; w.tss *= 1 - eS; w.col *= 1 - eC; w.cod *= 1 - 0.55 * eC; w.bod *= 1 - 0.3 * Math.max(eS, eC); w.cr *= 1 - 0.35 * eC;
-      out.note = !L.length ? 'Empty. Add layers, bottom first.' : good < 1 ? 'Put gravel at the bottom, or the sand washes out.' : !sand ? 'Add sand to stop fine dirt.' : !carb ? 'Add carbon to stop colour.' : (u.clog || 0) > 0.5 ? 'The filter is clogged. Backwash it.' : 'The layers are working.'; break; }
-    case 'uf': {
-      const cap = u.press * 2.2, over = q > cap ? cap / q : 1, hard = 1 - 0.35 * clamp((u.press - 75) / 25, 0, 1), dirt = clamp((all('tss') - 60) / 300, 0, 0.7), e = 0.985 * over * hard * (1 - dirt); out.foul = dirt;
-      out.sludge = q * all('tss') * e * 0.6; for (const k of ['tss', 'col', 'cod', 'bod', 'cr']) { const c = { tss: 1, col: 0.25, cod: 0.25, bod: 0.35, cr: 0.15 }[k]; w[k] *= 1 - e * c; if (f[k]) f[k] *= 1 - e; } if (f.alum) f.alum *= 1 - e; w.ec *= 1 - Math.min(0.9995, e * 1.014);
-      out.note = dirt > 0.25 ? 'Too much dirt is blocking the threads. Filter it better first.' : over < 0.98 ? 'Not enough pressure. Some water slips past.' : hard < 0.98 ? 'Pressure is too high for the threads.' : 'The threads are stopping dirt and germs well.'; break; }
-    case 'uv': {
-      const clear = clamp(1 - all('col') / 500 - all('tss') / 120, 0.05, 1), kill = u.lamp / 100 * 5 * clear; w.ec *= Math.pow(10, -kill); out.note = u.lamp < 5 ? 'The lamps are off.' : clear < 0.6 ? 'The water is too cloudy. Light cannot pass.' : w.ec > LIMIT.ec ? 'Raise the lamp power.' : 'The germs are gone. The light is working.'; break; }
-    case 'ro': {
-      const foul = clamp((all('tss') - 15) / 160, 0, 1) * 0.6 + clamp((all('col') - 150) / 900, 0, 1) * 0.4 + clamp((all('bod') - 60) / 300, 0, 1) * 0.5;
-      const push = clamp((u.recovery - 78) / 12, 0, 1) * clamp(w.tds / 6000, 0, 1), eff = 1 - 0.6 * foul - 0.35 * push, r = u.recovery / 100;
-      const rej = { tds: 0.965, cod: 0.9, bod: 0.88, tss: 0.99, col: 0.985, cr: 0.975, ec: 0.97 };
-      const bq = q * (1 - r), b = { ph: clamp(w.ph + 0.3, 1, 13.5) };
-      for (const k of KEYS) { const t = all(k), p = t * (1 - rej[k] * eff); b[k] = (t * q - p * q * r) / bq; w[k] = p; f[k] = 0; } f.alum = 0;
-      w.ph = clamp(w.ph - 0.25, 1, 13.5); out.q = q * r; out.brineQ = bq; out.brine = b; out.foul = foul;
-      out.note = foul > 0.3 ? 'Dirty water is blocking the membrane. Filter it better first.' : push > 0.4 ? 'Recovery is too high. Salt is leaking through.' : 'The membrane is separating salt from water.'; break; }
+/* One layer of the river filter. Returns the water that leaves and the tonnes a day it held back. */
+function runLayer(i, l, q, w0) {
+  const w = copyW(w0), v = l.v, o = { waste: 0, note: '', ok: true }, take = (k, c) => { const d = w[k] * clamp(c, 0, 1); w[k] -= d; o.waste += q * d / 1000 * ({ tss: 1, cod: 0.3, bod: 0, col: 0.05, cr: 2, tds: 1, ec: 0 }[k]); };
+  const say = (t, ok = false) => { o.note = t; o.ok = ok; };
+  switch (LAYERS[i].k) {
+    case 'rack': take('tss', 0.12 + 0.1 * Math.min(1, v / 40)); take('bod', 0.04); v < 15 ? say('The bars are filling with trash. Raise the rake speed.') : say('Trash is lifted out all the time.', true); break;
+    case 'settle': { const e = 1 - Math.exp(-0.42 * v); take('tss', 0.8 * e); take('cod', 0.18 * e); take('bod', 0.22 * e); take('cr', 0.25 * e); take('ec', 0.4 * e); e < 0.8 ? say('The mud needs more time to sink.') : say('Mud is sinking well.', true); break; }
+    case 'lime': { const e = 1 - Math.exp(-1.2 * v); if (w.ph < 7.8) w.ph += (7.8 - w.ph) * e; take('cr', 0.88 * e * clamp((w.ph - 5.6) / 1.4, 0, 1)); w.tds += 20 * e; w.ph < 6.6 ? say('The water is still acidic. Make the wall thicker.') : w0.ph > 8.6 ? say('Acid is no problem here. Bacteria will bring this high pH down.', true) : say('pH is in the safe band.', true); break; }
+    case 'bio': { const life = clamp(1 - Math.max(0, 6 - w.ph, w.ph - 10) * 0.8, 0, 1) / (1 + (w.cr / 5) ** 2) / (1 + (w.tds / 17000) ** 4), e = 0.95 * (1 - Math.exp(-v / 22)) * life; o.life = life; take('bod', e); take('cod', 0.68 * e); take('col', 0.4 * e); take('ec', 0.5 * e); if (w.ph > 8) w.ph += (7.9 - w.ph) * 0.9 * e; w.tss += 6 * e;
+      life < 0.5 ? say(w.cr > 4 ? 'The bacteria are dying: chromium is poisoning them.' : 'The bacteria are dying: wrong pH.') : v < 18 ? say('The bacteria need more air.') : say('The bacteria are healthy.', true); break; }
+    case 'sand': { const e = 1 - Math.exp(-2.6 * v); take('tss', 0.95 * e); take('ec', 0.93 * e); take('cr', 0.55 * e); take('cod', 0.12 * e); take('col', 0.12 * e); take('bod', 0.2 * e); l.wear > 0.55 ? say('The sand is blocked with dirt. Wash it.') : e < 0.77 ? say('The wall is too thin for fine dirt.') : say('Fine dirt is stopped.', true); break; }
+    case 'carbon': { const e = (1 - Math.exp(-2.1 * v)) * (1 - 0.9 * l.wear); take('col', 0.94 * e); take('cod', 0.62 * e); take('cr', 0.4 * e); take('bod', 0.3 * e); l.wear > 0.6 ? say('The carbon is used up. Put in fresh carbon.') : e < 0.75 ? say('More carbon will hold more colour.') : say('The colour is held in the carbon.', true); break; }
+    case 'reed': { const e = v / 100; take('bod', 0.5 * e); take('cod', 0.3 * e); take('tss', 0.5 * e); take('cr', 0.35 * e); take('ec', 0.75 * e); take('col', 0.15 * e); v < 20 ? say('Plant more reeds.') : say('The reeds are green and working.', true); break; }
+    case 'salt': { const foul = clamp((w.tss - 20) / 120, 0, 0.8), e = v / 100 * 0.965 * (1 - 0.6 * foul); for (const k of KEYS) take(k, e * (k === 'tds' ? 1 : 0.9)); o.foul = foul; foul > 0.25 ? say('Dirt is blocking the membranes. Fix the layers before this one.') : w.tds > LIMIT.tds ? say('Still too salty for crops. Send a bigger share through.') : say('Salt is held back and dried.', true); break; }
+    case 'uv': { const clear = clamp(1 - w.col / 500 - w.tss / 120, 0.05, 1); w.ec *= Math.pow(10, -v / 100 * 5 * clear); v < 5 ? say('The lamps are off.') : clear < 0.6 ? say('The water is too cloudy for the light.') : w.ec > LIMIT.ec ? say('Raise the lamp power.') : say('The germs are gone.', true); }
   }
-  const g = { coag: 0.5, settle: 0.6, filter: u.t === 'filter' && u.layers.includes('sand') ? 0.2 : 1, bio: 1 - 0.9 * (out.life || 0) }[u.t]; if (g) w.ec *= g;
-  out.w = w; out.floc = f; return out;
+  o.w = w; return o;
 }
-const seen = (w, f) => { const o = copyW(w); for (const k of KEYS) o[k] += f[k] || 0; return o; }; // what a lab sample would show
+/* The whole filter: the river comes in, passes every layer that is built, and leaves. What does not fit goes around it, still dirty. */
+function runFilter(F, q0, w0) {
+  const gate = F.gate / 100; let cap = 760 * gate, slow = -1; F.L.forEach((l, i) => { if (!l) return; const c = LAYERS[i].cap(l.v, l) * gate; if (c < cap) { cap = c; slow = i; } });
+  const q = Math.min(q0, cap), o = { q, cap, slow, by: q0 - q, waste: 0, st: [], in: copyW(w0) }; let w = copyW(w0);
+  F.L.forEach((l, i) => { if (!l) return o.st.push(null); if (q < 0.01) return o.st.push({ q: 0, in: w, out: w, waste: 0, note: 'No water is coming in. Open the filter gates.', ok: false }); const r = runLayer(i, l, q, w); o.st.push({ q, in: w, out: r.w, waste: r.waste, note: r.note, ok: r.ok, life: r.life, foul: r.foul }); w = r.w; o.waste += r.waste; });
+  o.w = w; o.bad = q > 0.01 ? judge(w) : []; o.safe = q > 0.01 && !o.bad.length; return o;
+}
 
 function judge(w, L = LIMIT) {
   const bad = []; if (w.ph < L.phLo - 0.005 || w.ph > L.phHi + 0.005) bad.push('ph');
@@ -154,14 +124,13 @@ function judge(w, L = LIMIT) {
 }
 function riverScore(w) {
   const part = (v, a, b) => 1 - clamp((v - a) / (b - a), 0, 1);
-  const s = [part(w.bod, 2.2, 18), part(w.cod, 15, 90), part(w.tds, 320, 1100), part(w.col, 14, 130), part(w.cr, 0.01, 0.4), part(Math.abs(w.ph - 7.5), 0.8, 2.6), part(Math.log10(w.ec + 1), 3.5, 5.6)];
+  const s = [part(w.bod, 6, 45), part(w.cod, 35, 220), part(w.tds, 1100, 3400), part(w.col, 22, 240), part(w.cr, 0.05, 0.8), part(Math.abs(w.ph - 7.5), 0.8, 2.6), part(Math.log10(w.ec + 1), 3.5, 5.6)];
   return Math.round(100 * (0.5 * Math.min(...s) + 0.5 * s.reduce((a, b) => a + b, 0) / s.length));
 }
 
 /* Where everything flows right now, given the state. */
 function solve(S) {
-  const R = { pipe: {}, stages: [], warn: [], dam: {}, reach: {} };
-  const open = S.pipes.filter(p => p.v > 0.01), from = n => open.filter(p => p.from === n);
+  const R = { dam: {}, reach: {} };
   R.rain = rain(S.nino);
   for (const k in DAMS) {
     const D = DAMS[k], d = S.dams[k], o = R.dam[k] = { inflow: S.live && S.live[k] !== undefined ? S.live[k] : D.inflow * R.rain ** 2.2, sluice: 0, spill: 0, over: 0, take: 0, canal: 0, gate: d.gates.map(() => 0) };
@@ -172,75 +141,55 @@ function solve(S) {
     const gone = o.sluice + o.spill + o.canal; if (S.auto && lv >= 0.975) o.take = Math.max(0, o.inflow - gone); else if (d.ft >= D.full - 0.02) o.over = Math.max(0, o.inflow - gone);
     o.release = o.sluice + o.spill + o.over;
   }
-  // factories
-  const etp = [], outfall = [];
-  R.fac = S.factories.map((f, i) => {
-    if (!f) return null; const o = { q: f.q, w: f.w }, p = from('F' + i)[0];
-    if (!p) { R.warn.push('F' + i); return { ...o, to: null }; }
-    const q = f.q * p.v; R.pipe[p.id] = { q, w: f.w }; (p.to === 'ETP' ? etp : outfall).push({ q, w: f.w }); return { ...o, to: p.to, q };
-  });
-  const supply = S.fields.map(() => []), canalOk = S.dams.M.built && R.dam.M.release > 300;
-  for (const p of from('CANAL')) { const x = { q: canalOk ? 9 * p.v : 0, w: RIVER }; R.pipe[p.id] = x; if (p.to[0] === 'L') supply[+p.to[1]].push(x); }
-  // treatment line. Two taps take water out early for jobs that do not need the cleanest water.
-  let m = mix(etp), q = m.q, w = m.w, floc = {}, sludge = 0, brineQ = 0, brine = null; R.inlet = { q, w: copyW(w) }; R.use = {}; R.saved = 0;
-  const tap = (id, share, lim) => {
-    const ps = from(id), t = ps.reduce((a, p) => a + p.v, 0), k = t ? q * share * Math.min(1, t) : 0, x = seen(w, floc), bad = k > 0.01 ? judge(x, lim) : []; q -= k;
-    for (const p of ps) { const y = { q: t ? k * p.v / t : 0, w: x }; R.pipe[p.id] = y; R.use[p.to] = { ...y, bad }; if (!bad.length) R.saved += y.q; } return { q: k, w: x, bad, safe: k > 0.01 && !bad.length, ready: q > 0.01 };
-  };
-  R.lv1 = { q: 0, w: RIVER, bad: [] }; R.lv2 = { q: 0, w: RIVER, bad: [] };
-  S.units.forEach(u => {
-    if (!u) { R.stages.push(null); return; }
-    const inn = seen(w, floc);
-    if (q < 0.01) { R.stages.push({ q: 0, in: inn, out: inn, sludge: 0, note: 'Waiting for water.' }); return; }
-    const o = runUnit(u, q, w, floc); q = o.q; w = o.w; floc = o.floc; sludge += o.sludge;
-    if (o.brineQ) { const b = mix([{ q: brineQ, w: brine || RIVER }, { q: o.brineQ, w: o.brine }]); brineQ = b.q; brine = b.w; }
-    R.stages.push({ q, in: inn, out: seen(w, floc), sludge: o.sludge, note: o.note, life: o.life, foul: o.foul, load: o.load });
-    if (u.t === 'settle') R.lv1 = tap('W1', S.tap1, USE1); if (u.t === 'filter') R.lv2 = tap('W2', S.tap2, USE2);
-  });
-  const pb = from('BRINE')[0], ps = from('SLUDGE')[0];
-  R.sludge = sludge; R.sludgeSafe = !!(ps && S.yard); if (ps) R.pipe[ps.id] = { q: sludge / 12000, w: { ...RIVER, tss: 900, col: 900 }, sludge: true };
-  R.brineQ = brineQ; R.brine = brine; R.brineSafe = !!(pb && S.evap); if (pb) R.pipe[pb.id] = { q: brineQ, w: brine || RIVER, brine: true };
-  R.salt = R.brineSafe && brine ? brineQ * brine.tds * pb.v : 0;
-  let clean = seen(w, floc); if (R.brineSafe && brineQ > 0.01) { const c = mix([{ q, w: clean }, { q: brineQ * 0.9 * pb.v, w: { ph: 7, tds: 40, cod: 4, bod: 1, tss: 1, col: 2, cr: 0.001, ec: 0 } }]); q = c.q; clean = c.w; }
-  R.clean = { q, w: clean }; R.bad = q > 0.01 ? judge(clean) : []; R.safe = q > 0.01 && !R.bad.length;
-  const cps = from('CLEAN'), tot = cps.reduce((a, p) => a + p.v, 0); let sent = 0;
-  for (const p of cps) { const x = { q: tot ? q * p.v / Math.max(1, tot) : 0, w: clean }; R.pipe[p.id] = x; sent += x.q; if (p.to === 'RIVER') outfall.push(x); else if (p.to[0] === 'L') supply[+p.to[1]].push(x); else R.use[p.to] = { ...x, bad: R.bad }; }
-  R.spare = q - sent; if (R.spare > 0.01) outfall.push({ q: R.spare, w: clean });
-  R.outfall = mix(outfall);
-  // the river network, from the hills to the sea
   const town = t => S.towns[t] === null ? { q: 0, w: RIVER } : { q: TOWNS[t].q, w: townWater(t, S.towns[t]) }, riv = c => ({ q: c * MLD_PER_CUSEC, w: RIVER });
   const set = (k, L) => { const x = mix(L); return R.reach[k] = { q: x.q, cusec: x.q / MLD_PER_CUSEC, w: x.w, score: riverScore(x.w) }; };
+  // Noyyal: every factory drain and Tiruppur join it before the filter. In a drought there is little rain water left in it.
+  R.fac = S.factories.map(f => f && { q: f.q, w: f.w }); const fac = R.fac.filter(Boolean); R.drain = mix(fac);
+  const n = set('n', [riv(60 * R.rain ** 1.4), town('T'), ...fac]), F = S.filter; R.waste = n.q - 60 * R.rain ** 1.4 * MLD_PER_CUSEC; R.solid = fac.reduce((a, f) => a + f.q * 0.4, 0); // R.waste: used water in the river. R.solid: drums and dry waste of the factories, tonnes a day
+  const flt = R.flt = F.built ? runFilter(F, n.q, n.w) : null, pool = flt ? { q: flt.q, w: flt.w } : { q: n.q * 0.6, w: n.w };
+  // waste: trucks carry it from the factories and the filter to the government site
+  const canGo = S.dump.built && S.dump.cell < 3 ? S.trucks * TRUCK_T : 0; R.make = R.solid + (flt ? flt.waste : 0); R.haul = Math.min(canGo, R.make + (S.store > 1 ? canGo : 0)); R.over = S.store >= STORE_T - 1 ? Math.max(0, R.make - R.haul) : 0;
+  if (R.over > 0 && flt && pool.q > 0.01) { pool.w = copyW(pool.w); const back = R.over / Math.max(1, R.make); for (const k of KEYS) pool.w[k] += (flt.in[k] - flt.w[k]) * back; flt.w = pool.w; flt.bad = judge(pool.w); flt.safe = !flt.bad.length; }
+  // the pool behind the filter feeds three village rivers; each has two lakes; each lake has two fields
+  R.need = 8 * (1 + 0.12 * S.nino); const dry = 4 * (1 + 0.25 * S.nino); R.dry = dry;
+  R.lake = S.lakes.map(l => { const out = l.fill > 0.02 ? Math.min(1, l.out / 80) * R.need * 2 : 0; return { out, inn: 0, rain: 2.2 * R.rain, bad: judge(l.w) }; });
+  const want = 'ABC'.split('').map((k, c) => S.canals[k] / 100 * 60), wsum = want.reduce((a, b) => a + b, 0), kk = wsum > pool.q * 0.95 ? pool.q * 0.95 / wsum : 1; R.canal = {}; let used = 0;
+  want.forEach((x, c) => { let t = 0; for (const i of [c * 2, c * 2 + 1]) { const l = R.lake[i], room = S.lakes[i].fill > 0.985 ? l.out + dry : 1e9; l.inn = Math.min(x * kk / 2, room); t += l.inn; } R.canal['ABC'[c]] = { q: t, w: pool.w }; used += t; });
+  R.pool = { q: pool.q, w: pool.w, used, bad: pool.q > 0.01 ? judge(pool.w) : [] };
+  R.field = S.fields.map((_, i) => { const l = R.lake[i >> 1], w = S.lakes[i >> 1].w, q = l.out / 2; return { q, w, bad: q > 0.01 ? l.bad : [], sat: clamp(q / R.need, 0, 1) }; });
+  // the river network, from the hills to the sea
   const c1 = set('c1', [riv(150 + R.dam.M.release)]), b = set('b', [riv(120 + R.dam.B.release)]), c2 = set('c2', [c1, b, town('E')]);
-  const n = set('n', [riv(220 * R.rain), town('T'), ...outfall]), c3 = set('c3', [c2, n]), a = set('a', [riv(80 + R.dam.A.release), town('K')]), c4 = set('c4', [c3, a]), all = mix([c4, town('R')]);
+  const n2 = set('n2', flt ? [{ q: Math.max(0, flt.q - used), w: flt.w }, { q: flt.by, w: n.w }] : [{ q: n.q - used, w: n.w }]), c3 = set('c3', [c2, n2]), a = set('a', [riv(80 + R.dam.A.release), town('K')]), c4 = set('c4', [c3, a]), all = mix([c4, town('R')]);
   const need = ZONES[3].need * (1 + 0.12 * S.nino), qAll = all.q / MLD_PER_CUSEC, qk = 0.12 * qAll + 0.85 * Math.max(0, 0.88 * qAll - need * 1.1); set('k', [{ q: qk * MLD_PER_CUSEC, w: all.w }]); const c5 = set('c5', [{ q: (qAll - qk) * MLD_PER_CUSEC, w: all.w }]);
   R.zone = ZONES.map((z, i) => { const nd = z.need * (1 + 0.12 * S.nino), got = z.dam ? R.dam[z.dam].canal : c5.cusec * 0.9, x = z.dam ? RIVER : c5.w; return { q: Math.min(got, nd), need: nd, w: x, bad: z.dam ? [] : judge(x), sat: clamp(got / nd, 0, 1) }; });
   const left = Math.max(0, c5.cusec - R.zone[3].q); R.reach.sea = { cusec: left + qk, w: all.w, score: riverScore(all.w) };
-  const L = [n, c3, c4, c5].map(x => x.score); R.score = Math.round(0.5 * Math.min(...L) + 0.5 * L.reduce((x, y) => x + y, 0) / 4);
-  R.need = 8 * (1 + 0.12 * S.nino);
-  R.field = supply.map(l => { const s = mix(l), bad = s.q > 0.01 ? judge(s.w) : []; return { q: s.q, w: s.w, bad, sat: clamp(s.q / R.need, 0, 1) }; });
-  // what leaks to groundwater
-  let leak = 0; R.fac.forEach(f => { if (f && !f.to) leak += f.q / 30; }); if (sludge > 50 && !R.sludgeSafe) leak += 0.5; if (brineQ > 0.05 && !R.brineSafe) leak += 0.7;
-  R.field.forEach(f => { if (f.bad.length) leak += 0.35; }); leak += (100 - R.score) / 260; const well = R.use.WELL; if (well) leak += well.bad.length ? 0.6 : -0.3; R.leak = leak;
-  R.dirtyIn = etp.reduce((x, y) => x + y.q, 0); R.raw = outfall.filter(x => judge(x.w).length).reduce((x, y) => x + y.q, 0) + R.fac.reduce((x, f) => x + (f && !f.to ? f.q : 0), 0) + Object.keys(S.towns).reduce((x, t) => x + (S.towns[t] === 0 ? TOWNS[t].q : 0), 0);
+  const L = [n2, c3, c4, c5].map(x => x.score); R.score = Math.round(0.5 * Math.min(...L) + 0.5 * L.reduce((x, y) => x + y, 0) / 4);
+  // what leaks to the ground and the wells. Good lakes push clean water down.
+  let leak = (100 - R.score) / 260; if (R.solid > 0.5 && !(canGo > R.solid * 0.9)) leak += 0.45; if (R.over > 0) leak += 0.3; S.lakes.forEach((l, i) => { leak += R.lake[i].bad.length ? 0.2 * l.fill : -0.05 * l.fill; }); R.leak = leak;
+  R.raw = (flt ? (judge(n.w).length ? flt.by : 0) + (flt.bad.length ? flt.q : 0) : judge(n.w).length ? R.waste : 0) + ['E', 'K', 'R'].reduce((x, t) => x + (S.towns[t] === 0 ? TOWNS[t].q : 0), 0);
   return R;
 }
+const copy = S => JSON.parse(JSON.stringify(S));
 /* Move time forward by dt days. */
 function step(S, dt, R = solve(S)) {
   S.day += dt;
   for (const k in DAMS) { const d = S.dams[k], o = R.dam[k], D = DAMS[k]; if (d.built && !d.hold) d.ft = ftOf(volOf(d.ft, D) + (o.inflow - o.release - o.canal - o.take) * dt / 11574, D); }
-  S.units.forEach((u, i) => { if (u && u.t === 'filter' && R.stages[i] && R.stages[i].q > 0) u.clog = clamp((u.clog || 0) + (R.stages[i].load || 0) * dt / 22000, 0, 1); });
+  if (R.flt) S.filter.L.forEach((l, i) => { if (!l || !(R.flt.q > 0.01)) return; const x = R.flt.st[i].in, q = R.flt.q; if (LAYERS[i].k === 'sand') l.wear = clamp(l.wear + q * x.tss * dt / 2.6e6 / l.v, 0, 1); if (LAYERS[i].k === 'carbon') l.wear = clamp(l.wear + q * (x.col + 0.4 * x.cod) * dt / 3.4e7 / l.v, 0, 1); });
+  S.store = clamp(S.store + (R.make - R.haul) * dt, 0, STORE_T); if (R.haul > 0) { const D = S.dump; D.fill += R.haul * dt / CELL_T; S.tot.waste += R.haul * dt; if (D.fill >= 1) { D.fill = 0; D.cell++; } }
+  S.lakes.forEach((l, i) => { const r = R.lake[i], v = l.fill * LAKE_ML, add = (r.inn + r.rain) * dt; if (add > 0) l.w = mix([{ q: Math.max(v, 4), w: l.w }, { q: r.inn * dt, w: R.pool.w }, { q: r.rain * dt, w: RIVER }]).w; l.fill = clamp((v + add - (r.out + R.dry * (0.25 + 0.75 * l.fill)) * dt) / LAKE_ML, 0, 1); });
   const k = 1 - Math.exp(-dt / 5);
   const grow = (f, r) => {
-    const target = clamp(0.42 * R.rain - 0.06 * S.nino + 0.72 * r.sat, 0.03, 1); f.moist += (target - f.moist) * k;
+    const target = clamp(0.46 * R.rain - 0.04 * S.nino + 0.72 * r.sat, 0.03, 1); f.moist += (target - f.moist) * k;
     const tox = r.q > 0.01 ? r.bad.reduce((a, b) => a + ({ cr: 0.6, ph: 0.35, tds: 0.4, col: 0.25 }[b] || 0.2), 0) : 0;
     f.salt = clamp(f.salt + (tox > 0 ? 0.03 : -0.02) * dt, 0, 1);
     const h = clamp((f.moist - 0.12) / 0.55, 0, 1) * clamp(1 - tox, 0, 1) * (1 - 0.4 * f.salt); f.health += (h - f.health) * k * 0.8;
   };
   S.fields.forEach((f, i) => grow(f, R.field[i])); S.zones.forEach((f, i) => grow(f, R.zone[i]));
   S.gw = clamp(S.gw + (R.leak > 0.12 ? R.leak * 0.012 : -0.01) * dt, 0.02, 1);
-  if (R.safe) S.tot.clean += R.clean.q * dt; S.tot.dirty += R.raw * dt; S.tot.salt += R.salt * dt / 1000; S.tot.reuse += R.saved * dt; if (R.sludgeSafe) S.tot.sludge += R.sludge * dt / 1000;
+  if (R.flt && R.flt.safe) S.tot.clean += R.flt.q * dt; S.tot.dirty += R.raw * dt;
   return S;
 }
+const avg = l => l.reduce((a, f) => a + f.health, 0) / l.length;
 const crops = S => { const a = [...S.fields, ...S.zones]; return a.reduce((x, f) => x + f.health, 0) / a.length; };
 
 /* AI 1: the trained neural networks (scikit-learn MLPs) run on what cheap sensors can see. */
@@ -252,32 +201,32 @@ function makeModel(M) {
     return { cod: clamp(Math.expm1(fwd(M.cod, x)[0]), 0, 5000), p, status: M.classes[p.indexOf(Math.max(...p))] };
   };
 }
-/* AI 2: search for the best doses. Tries hundreds of settings on the simulated plant and keeps the best. */
-const KNOBS = { neutral: 'dose', coag: 'alum', settle: 'hours', bio: 'air', uf: 'press', ro: 'recovery', uv: 'lamp' };
-function cost(S) {
-  const R = solve(S); if (R.clean.q < 0.01) return 1e6; let c = 0; const w = R.clean.w;
-  c += Math.max(0, LIMIT.phLo + 0.2 - w.ph, w.ph - LIMIT.phHi + 0.2) * 40;
-  for (const k of KEYS) c += k === 'ec' ? Math.max(0, Math.log10((w.ec + 1) / LIMIT.ec) + 0.4) * 30 + Math.log10(w.ec + 1) * 2 : Math.max(0, w[k] / LIMIT[k] - 0.8) * 30;
-  if (R.lv1.bad.length) c += 6 * R.lv1.bad.length; if (R.lv2.bad.length) c += 12 * R.lv2.bad.length;
-  S.units.forEach(u => { if (u) { if (u.t === 'neutral') c += Math.abs(u.dose) * 0.02; if (u.t === 'coag') c += u.alum * 0.006; if (u.t === 'bio') c += u.air * 0.012; if (u.t === 'settle') c += u.hours * 0.25; if (u.t === 'uv') c += u.lamp * 0.02 + Math.max(0, 45 - u.lamp) * 0.4; if (u.t === 'uf') { const s = R.stages[S.units.indexOf(u)]; c += u.press * 0.01 + Math.max(0, (s ? s.q : 0) / (u.press * 2.2) - 0.97) * 60; } if (u.t === 'ro') c += Math.max(0, u.recovery - 80) * 1.5; } });
-  R.stages.forEach(s => { if (s) c += (s.load || 0) * 0.03 + (s.foul || 0) * 30; });
-  return c - R.clean.q / Math.max(1, R.inlet.q) * 12;
+/* AI 2: search for the best dials. Tries thousands of settings on the simulated filter, for the river of today and for the river of a strong El Niño, and keeps the best. */
+function cost(F, list) { return list.reduce((a, [q, w]) => a + cost1(F, q, w), 0) / list.length; }
+function cost1(F, q, w) {
+  const o = runFilter(F, q, w); let c = 60 * o.by / Math.max(1, q) + Math.max(0, LIMIT.phLo + 0.2 - o.w.ph, o.w.ph - LIMIT.phHi + 0.2) * 40;
+  for (const k of KEYS) c += k === 'ec' ? Math.max(0, Math.log10((o.w.ec + 1) / LIMIT.ec) + 0.5) * 30 : Math.max(0, o.w[k] / LIMIT[k] - 0.72) * 40;
+  F.L.forEach((l, i) => { if (l) { const D = LAYERS[i]; c += (l.v - D.min) / (D.max - D.min) * (i === 7 ? 5 : 2); if (!o.st[i].ok) c += 15; } }); return c;
 }
 function optimise(S0) {
-  const S = JSON.parse(JSON.stringify(S0)), ks = []; let runs = 0; S.units.forEach((u, i) => { if (u && KNOBS[u.t]) ks.push([i, KNOBS[u.t], UNITS[u.t]]); if (u && u.t === 'filter') u.clog = 0.6; });
-  if (!ks.length) return null; let best = null, seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; const get = () => ks.map(([i, k]) => S.units[i][k]), set = v => ks.forEach(([i, k], j) => { S.units[i][k] = v[j]; });
-  const before = cost(S), start = get();
-  for (let t = 0; t < 7; t++) {
-    let x = t ? ks.map(([, , U]) => U.min + rnd() * (U.max - U.min)) : start.slice(); set(x); let c = cost(S), sz = 0.25; runs++;
-    while (sz > 0.004) { let hit = false; for (let j = 0; j < ks.length; j++) for (const s of [-1, 1]) { const U = ks[j][2], y = x.slice(); y[j] = clamp(x[j] + s * sz * (U.max - U.min), U.min, U.max); set(y); const n = cost(S); runs++; if (n < c - 1e-6) { c = n; x = y; hit = true; } } if (!hit) sz /= 2; }
+  const F = JSON.parse(JSON.stringify(S0.filter)), n = solve(S0).reach.n, D3 = copy(S0), ix = F.L.map((l, i) => l ? i : -1).filter(i => i >= 0); if (!F.built || !ix.length) return null; D3.nino = Math.max(2.3, S0.nino); D3.live = null; const n3 = solve(D3).reach.n, water = [[n.q * 1.15, n.w], [n3.q * 1.15, n3.w]]; F.gate = 100; F.L.forEach(l => { if (l) l.wear = Math.max(l.wear, 0.25); });
+  let best = null, runs = 0, seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, set = v => ix.forEach((i, j) => { F.L[i].v = v[j]; }), go = () => { runs++; return cost(F, water); }, start = ix.map(i => F.L[i].v), before = go();
+  for (let t = 0; t < 6; t++) {
+    let x = t ? ix.map(i => LAYERS[i].min + rnd() * (LAYERS[i].max - LAYERS[i].min)) : start.slice(); set(x); let c = go(), sz = 0.25;
+    while (sz > 0.004) { let hit = false; for (let j = 0; j < ix.length; j++) for (const s of [-1, 1]) { const D = LAYERS[ix[j]], y = x.slice(); y[j] = clamp(x[j] + s * sz * (D.max - D.min), D.min, D.max); set(y); const e = go(); if (e < c - 1e-6) { c = e; x = y; hit = true; } } if (!hit) sz /= 2; }
     if (!best || c < best.c) best = { c, x };
   }
-  const v = best.x.map((a, j) => { const U = ks[j][2]; return Math.round(a / U.step) * U.step; }); set(v);
-  return { set: ks.map(([i, k], j) => ({ i, k, v: v[j], was: start[j] })), runs, before, after: cost(S), safe: solve(S).safe };
+  const v = best.x.map((a, j) => { const D = LAYERS[ix[j]]; return +(Math.round(a / D.step) * D.step).toFixed(2); }); set(v); const o = runFilter(F, n.q, n.w);
+  return { set: ix.map((i, j) => ({ i, v: v[j], was: start[j] })), runs, before, after: best.c, safe: o.safe && ix.length === 9, w: o.w };
 }
 /* Look ahead: run the same simulation on a copy. */
-function forecast(S0, days = 60) { const S = JSON.parse(JSON.stringify(S0)), a = []; for (let i = 0; i <= days; i++) { a.push({ ft: S.dams.M.ft, health: crops(S) }); step(S, 1); } return a; }
+function forecast(S0, days = 60) { const S = copy(S0), a = []; for (let i = 0; i <= days; i++) { a.push({ lake: S.lakes.reduce((x, l) => x + l.fill, 0) / 6, health: avg(S.fields) }); step(S, 1); } return a; }
+/* El Niño shield: how healthy are the twelve village fields after 90 very dry days, with this system and without it? */
+function shield(S0, days = 90) {
+  const run = on => { const S = copy(S0); S.nino = Math.max(2.3, S.nino); S.live = null; if (!on) { S.filter.built = false; S.canals = { A: 0, B: 0, C: 0 }; S.lakes.forEach(l => { l.fill = 0.12; l.out = 0; }); } S.fields.forEach(f => { f.health = f.moist = 0.5; f.salt = 0; }); for (let d = 0; d < days; d += 1) step(S, 1); return avg(S.fields); };
+  return { on: run(true), off: run(false) };
+}
 
-const api = { clamp, DAMS, TOWNS, LEVELS, ZONES, USE1, USE2, townWater, crops, KEYS, PARAMS, LIMIT, RIVER_LIMIT, RIVER, POND, FACTORY, UNITS, UNIT_ORDER, KNOBS, newUnit, blank, solve, step, judge, riverScore, rain, volOf, ftOf, makeModel, optimise, forecast };
+const api = { clamp, DAMS, TOWNS, LEVELS, ZONES, LAYERS, LAKE_ML, STORE_T, TRUCK_T, CELL_T, townWater, crops, avg, KEYS, PARAMS, LIMIT, RIVER_LIMIT, RIVER, FACTORY, newLayer, blank, solve, step, judge, riverScore, rain, volOf, ftOf, makeModel, optimise, forecast, shield, mix };
 if (typeof module !== 'undefined') module.exports = api; else window.Sim = api;
 })();
