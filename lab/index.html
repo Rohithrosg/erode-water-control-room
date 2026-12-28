@@ -4,26 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Erode Water Lab</title>
-<meta name="claude:search" content="A game-like 3D water lab for Erode, Tamil Nadu. The player builds Mettur dam, sets the water level, opens and closes 16 gates, adds factories, changes pH and chemicals, connects pipes, builds each filter by hand and sends clean water to farms. Bright 3D valley with a river, crops, a temple and a treatment plant. Has guided missions, a full auto demo, an El Niño slider, a neural network water checker and an AI guide. Also called a water treatment simulator or serious game.">
+<meta name="claude:search" content="A game-like 3D water lab on a real map of Tamil Nadu, 380 by 220 km, from the hills to the Bay of Bengal. The player builds three dams (Mettur, Bhavanisagar, Amaravathi), opens gates, sends water down the Cauvery, Bhavani, Amaravathi and Noyyal rivers to the sea, adds SIPCOT factories, builds a nine step filter line, and separates three water levels for roads, washing and farm fields. Has live river flow, town filter plants, guided missions, a full auto demo, an El Niño slider, a neural network water checker and an AI guide. Also called a water treatment simulator or serious game.">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body class="intro">
-<canvas id="view" aria-label="3D view of the valley. Drag to turn, scroll to zoom, click a building to change it."></canvas>
+<canvas id="view" aria-label="3D map. Drag to move, scroll to zoom to the cursor, click a thing to change it."></canvas>
 <div id="labels" aria-hidden="true"></div>
 
 <section id="start">
   <div class="plate">
     <h1 id="stT">Erode Water Lab</h1>
-    <p id="stP">Build a dam. Pollute a river. Clean it with your own filter. Send the water to the farms.</p>
-    <p id="load" role="status"><i></i><span>Loading the 3D valley</span></p>
+    <p id="stP">Three dams. Real rivers. One huge map to the sea. Clean the factory water step by step and send it to the fields.</p>
+    <p id="load" role="status"><i></i><span>Loading the 3D map</span></p>
     <div id="stB" hidden>
       <button class="go" id="bGuide">Start the guided build</button>
       <button id="bDemo">Watch the full demo</button>
+      <button id="bMap">Explore the full map</button>
       <button id="bFree">Build freely</button>
       <button id="bCont" hidden>Continue my last build</button>
       <button id="bBack" hidden>Back to the control room</button>
     </div>
-    <p class="small" id="stN">Team VISION NEXTAI, HACKGEN 1.0. The valley is a model, not a map to scale. Water numbers come from a simulation.</p>
+    <p class="small" id="stN">Team VISION NEXTAI, HACKGEN 1.0. Real land, rivers and coast. Dams and buildings are drawn bigger than real. Water numbers come from a simulation. Map data © OpenStreetMap contributors, ESA WorldCover.</p>
   </div>
 </section>
 
@@ -45,6 +46,8 @@
 <aside id="mission" class="hud panel" aria-live="polite"></aside>
 <aside id="info" class="hud panel" hidden></aside>
 <aside id="ai" class="hud panel" hidden></aside>
+<div id="spot" class="hud" aria-hidden="true"></div>
+<canvas id="mini" class="hud" aria-label="Small map. Click to jump."></canvas>
 <div id="hint" class="hud" role="status" hidden></div>
 <div id="caption" hidden></div>
 <div id="tray" class="hud panel" hidden></div>
@@ -56,6 +59,7 @@
 <script src="js/gsap.min.js"></script>
 <script src="js/wq-model.js"></script>
 <script src="js/models.js"></script>
+<script src="js/geo.js"></script>
 <script src="js/sim.js"></script>
 <script src="js/world.js"></script>
 <script src="js/stage.js"></script>

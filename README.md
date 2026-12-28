@@ -27,18 +27,24 @@ Our answer is to treat the wastewater until it is safe for crops (pH 6.5–8.5),
 
 ## 3D Water Lab
 
-A 3D valley where you build the whole system by hand:
+A 3D map of the Cauvery basin, about 380 × 220 km, from the hills to the Bay of Bengal. You build and run the whole system by hand:
 
-- Build Mettur dam, set the water level and work its 16 gates.
-- Add factories and change pH, salt, dye, chemicals and chromium.
-- Connect pipes, build 7 treatment tanks and stack the sand, carbon and gravel filter.
-- Send clean water to the farms, then bring the El Niño drought.
+- Build three dams in their real places: Mettur, Bhavanisagar and Amaravathi. Set levels, gates, river water and farm water.
+- Watch the Cauvery, Bhavani, Noyyal and Amaravathi join and run to the sea.
+- Add factories in SIPCOT Perundurai and change pH, salt, dye, chemicals and chromium.
+- Build a 9-step filter line and open every step to see the water before and after.
+- Keep three water levels apart: settled water for road dust, normal filtered water for washing and toilets, high filtered water for the fields.
+- Add filter plants to four towns, then bring the El Niño drought.
+- Scroll or double click on any place to zoom there.
 
-It has a 17-step guided build in English and Tamil, a full demo that runs by itself, and challenges. The neural networks from `model/` run inside it. All water numbers in it are simulated. The menu lists what is real, with sources.
+It has a 22-step guided build in English and Tamil, a full demo that runs by itself, and challenges. The neural networks from `model/` run inside it.
+
+**What is real:** land heights ([AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)), rivers, canals, lakes and coast (© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL, through [Overture Maps](https://overturemaps.org)), land cover ([ESA WorldCover 2021](https://esa-worldcover.org), CC BY 4.0), published dam levels, and daily river flow from [Open-Meteo](https://open-meteo.com) (GloFAS model) when there is internet.
+**What is simulated:** factory and town water, filter results and crop growth. Dams and buildings are drawn bigger than real, and heights 4 times taller.
 
 On GitHub or offline, the lab's guide gives set answers. Live AI chat works only when it is opened as a Claude artifact.
 
-Built with three.js (MIT), GSAP (standard free licence) and the Anek fonts (OFL). The 3D models come from `lab/blender/models.py`, made in Blender.
+Built with three.js (MIT), GSAP (standard free licence) and the Anek fonts (OFL). The 3D models come from `lab/blender/models.py`, made in Blender. The map comes from the scripts in `lab/blender/map/`.
 
 ## Web app pages
 
