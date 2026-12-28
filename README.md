@@ -13,7 +13,9 @@ The project tackles two problems at once:
 1. **Pollution:** industrial wastewater from SIPCOT Perundurai and the Erode dyeing cluster reaches rivers, canals and wells.
 2. **Drought:** the record 2026–27 El Niño weakens the monsoon, so farms in Erode get less dam and ground water.
 
-Our answer is to treat the wastewater until it is safe for crops (pH 6.5–8.5), and to use AI to predict El Niño drought risk, so that clean water reaches the right field at the right time.
+Our answer is one big filter that stands **inside the flowing river**. The river passes nine layers. After the last layer the water is safe for fields, farms, village lakes and small rivers. It is not for drinking. AI predicts the El Niño drought risk and finds the best filter settings.
+
+Nobody can stop El Niño. This project reduces what it does to Tamil Nadu: in a drought, used water is most of the river, so cleaning it keeps lakes full and crops alive.
 
 ## What's inside
 
@@ -29,22 +31,21 @@ Our answer is to treat the wastewater until it is safe for crops (pH 6.5–8.5),
 
 A 3D map of the Cauvery basin, about 380 × 220 km, from the hills to the Bay of Bengal. You build and run the whole system by hand:
 
-- Build three dams in their real places: Mettur, Bhavanisagar and Amaravathi. Set levels, gates, river water and farm water.
-- Watch the Cauvery, Bhavani, Noyyal and Amaravathi join and run to the sea.
-- Add factories in SIPCOT Perundurai and change pH, salt, dye, chemicals and chromium.
-- Build a 9-step filter line and open every step to see the water before and after.
-- Keep three water levels apart: settled water for road dust, normal filtered water for washing and toilets, high filtered water for the fields.
-- Add filter plants to four towns, then bring the El Niño drought.
-- Scroll or double click on any place to zoom there.
+- **River filter:** a dam-like filter across the river with nine layers: trash rack, settling pool, limestone wall, air and bacteria, sand wall, coconut carbon wall, reed bed, salt membrane and UV light. Open every layer to see the water before and after.
+- **Government waste site:** trucks take the mud, used carbon and salt to lined pits. Full pits are covered and planted.
+- **Villages:** three small rivers carry the filtered water to six lakes and twelve fields.
+- **Dams:** Mettur, Bhavanisagar and Amaravathi in their real places, with levels, gates and canals.
+- **Pollution:** factories in SIPCOT Perundurai and four towns. Change pH, salt, dye, chemicals and chromium.
+- **El Niño:** warm the sea and compare 60 days with and without the system.
 
-It has a 22-step guided build in English and Tamil, a full demo that runs by itself, and challenges. The neural networks from `model/` run inside it.
+It has a 21-step guided build in English and Tamil, a full demo that runs by itself, and challenges. The neural networks from `model/` run inside it.
 
-**What is real:** land heights ([AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)), rivers, canals, lakes and coast (© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL, through [Overture Maps](https://overturemaps.org)), land cover ([ESA WorldCover 2021](https://esa-worldcover.org), CC BY 4.0), published dam levels, and daily river flow from [Open-Meteo](https://open-meteo.com) (GloFAS model) when there is internet.
-**What is simulated:** factory and town water, filter results and crop growth. Dams and buildings are drawn bigger than real, and heights 4 times taller.
+**What is real:** land heights ([AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)), rivers, canals, lakes and coast (© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL, through [Overture Maps](https://overturemaps.org)), satellite land colours and land cover ([ESA WorldCover 2021](https://esa-worldcover.org), CC BY 4.0, contains modified Copernicus Sentinel data), published dam levels, and daily river flow from [Open-Meteo](https://open-meteo.com) (GloFAS model) when there is internet.
+**What is simulated:** factory and town water, filter results and crop growth. The river filter and the waste site are proposals, not real places. Dams, filter and buildings are drawn bigger than real, and heights 4 times taller.
 
 On GitHub or offline, the lab's guide gives set answers. Live AI chat works only when it is opened as a Claude artifact.
 
-Built with three.js (MIT), GSAP (standard free licence) and the Anek fonts (OFL). The 3D models come from `lab/blender/models.py`, made in Blender. The map comes from the scripts in `lab/blender/map/`.
+Built with three.js (MIT), GSAP (standard free licence) and the Anek fonts (OFL). The 3D models come from `lab/blender/models.py`, made in Blender. The map comes from the scripts in `lab/blender/map/`. Tree, grass and soil pictures come from [ez-tree](https://github.com/dgreenheck/ez-tree) (MIT); the crops and palms were made for this lab with `lab/blender/plants/`.
 
 ## Web app pages
 

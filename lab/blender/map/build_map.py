@@ -1,4 +1,3 @@
-# Run get_heights.py, get_water.py and get_landcover.py first, in this folder. Writes js/geo.js, the whole map.
 import numpy as np,pyarrow.parquet as pq,shapely,json,math,zlib,base64,heapq,sys
 from shapely import affinity
 from scipy import ndimage as nd
@@ -69,8 +68,21 @@ R['CUP']=smooth(route((77.22,12.28),(77.77,11.90)))      # Cauvery above Mettur
 R['MOY']=smooth(route((76.76,11.60),(77.04,11.49)))
 R['BUP']=smooth(route((76.80,11.27),(77.03,11.40)))
 for k,v in R.items():print(k,len(v),'len u',round(np.hypot(*np.diff(v,axis=0).T).sum()),v[0].round(),v[-1].round())
+# ---- the river filter, the small rivers, the village lakes, the fields and the waste site
+FZ_,FX0,FX1,YU,YC,G0=38.,-998.,-806.,9.6,7.2,8.3   # filter axis (z), its ends (x), water level before and after, village land level
+q=R['NOY'];k=np.where(q[:,0]<FX1-6)[0];tail=q[q[:,0]>-752];w=ss(q[:,0],-1075,-1025);q[:,1]=lerp(q[:,1],FZ_,w);join=np.array([[-800,FZ_],[-788,41],[-775,53],[-766,72],[-757,88]]);from scipy.interpolate import CubicSpline as CS0
+t_=np.r_[0,np.cumsum(np.hypot(*np.diff(np.r_[join,tail[:1]],axis=0).T))];jj=CS0(t_,np.r_[join,tail[:1]])(np.arange(0,t_[-1],7));R['NOY']=np.r_[q[k],jj,tail]
+def spl(p,step=5):
+    p=np.array(p,float);t=np.r_[0,np.cumsum(np.hypot(*np.diff(p,axis=0).T))];return CS0(t,p)(np.linspace(0,t[-1],int(t[-1]/step)))
+R['CHA']=spl([(-816,57),(-818,72),(-838,94),(-880,103),(-930,104),(-980,106),(-1022,112)])
+R['CHB']=spl([(-804,57),(-803,85),(-797,125),(-791,165),(-782,205),(-755,230),(-700,235),(-630,232)])
+R['CHC']=spl([(-816,19),(-815,4),(-820,-20),(-838,-46),(-868,-62),(-910,-66),(-965,-70)])
+LK=[(-872,142,21),(-985,146,21),(-742,190,20),(-652,192,20),(-874,-30,19),(-958,-34,19)]  # village lakes: x, z, radius
+FL=[(-928,136),(-1000,196),(-948,196),(-896,196),(-697,190),(-752,262),(-702,262),(-652,262),(-916,-32),(-782,-22),(-862,-94),(-914,-98)]  # fields: middle
+dump=np.array([-1330.,-78.])
+R['LBP']=R['LBP'][R['LBP'][:,0]<-1075]
 json.dump({k:v.tolist() for k,v in R.items()},open('rivers_raw.json','w'))
-W=dict(CAU=[(0,20),(.12,20),(.3,26),(.5,36),(.6,34),(.66,20),(1,20)],BHA=[(0,14),(1,16)],NOY=[(0,7),(1,11)],AMA=[(0,11),(1,16)],KOL=[(0,26),(1,30)],LBP=[(0,6),(1,5)],GAC=[(0,8),(1,6)],VEN=[(0,9),(1,9)],CUP=[(0,14),(1,18)],MOY=[(0,8),(1,10)],BUP=[(0,9),(1,10)])
+W=dict(CAU=[(0,20),(.12,20),(.3,26),(.5,36),(.6,34),(.66,20),(1,20)],BHA=[(0,14),(1,16)],NOY=[(0,7),(1,11)],AMA=[(0,11),(1,16)],KOL=[(0,26),(1,30)],LBP=[(0,6),(1,5)],GAC=[(0,8),(1,6)],CHA=[(0,7),(1,6)],CHB=[(0,7),(1,6)],CHC=[(0,7),(1,6)],VEN=[(0,9),(1,9)],CUP=[(0,14),(1,18)],MOY=[(0,8),(1,10)],BUP=[(0,9),(1,10)])
 def bil(A,x,z):return nd.map_coordinates(A,[(np.asarray(z)-Z0)/U,(np.asarray(x)-X0)/U],order=1,mode='nearest')
 low=nd.minimum_filter(H,5);RV={}
 def prof(k,start=None,end=None,drop=.8):
@@ -80,10 +92,11 @@ def prof(k,start=None,end=None,drop=.8):
     f=np.linspace(0,1,len(p));w=np.interp(f,*zip(*W[k]));RV[k]=dict(p=p,y=y,w=w);return y
 prof('CAU');at=lambda k,q:RV[k]['y'][np.argmin(np.hypot(*(RV[k]['p']-q).T))]
 for k in('BHA','NOY','AMA'):prof(k,end=at('CAU',R[k][-1]))
+n_=RV['NOY'];x_=n_['p'][:,0];up=x_<=FX0;n_['y']=np.where(up,np.maximum(n_['y'],YU),np.where(x_<=FX1,lerp(YU,YC,ss(x_,FX0,FX1)*0+np.clip((x_-FX0)/(FX1-FX0),0,1)),np.minimum(n_['y'],YC-.5)));n_['y']=np.minimum.accumulate(n_['y']);n_['w']=lerp(n_['w'],44.,ss(x_,-1040,-1002)*(1-ss(x_,-804,-782)))
 prof('KOL',start=at('CAU',R['KOL'][0]));
 for k in('GAC','VEN'):prof(k,start=at('CAU',R[k][0]))
 # ---- dams
-sip=np.array([-1112.,-94.]);farm=np.array([-540.,-70.]);FLAT=[(sip,125,100),(farm,92,74)]
+sip=np.array([-1112.,-62.]);farm=np.array([-820.,120.]);FLAT=[(sip,96,56),(dump,70,50)]
 for k,n in (('M','CAU'),('B','BHA'),('A','AMA')):
     dm=DAMS[k];c=np.array(P(*dm['ll']));q=RV[n]['p'];i=np.argmin(np.abs(np.hypot(*(q-c).T)-60*dm['s']));dr=q[i]-c
     dr/=np.hypot(*dr);dm['c']=c;dm['d']=dr;dm['yaw']=math.atan2(dr[0],dr[1]);dm['B']=float(RV[n]['y'][:8].mean());print(k,c.round(),dr.round(2),'base',round(dm['B'],2))
@@ -116,12 +129,17 @@ prof('LBP',start=DAMS['B']['B']+6);
 HF=[]
 for c,w,dd in FLAT:
     h=float(np.median(H[(np.abs(GX-c[0])<w)&(np.abs(GZ-c[1])<dd)]));q=np.maximum(np.abs(GX-c[0])-w,np.abs(GZ-c[1])-dd);H=lerp(h,H,ss(q,0,60));HF.append(h);print('sip',c.round(),h)
+# village land is made level, so that water can run to every lake and field
+vil=shapely.union_all([shapely.box(-1040,66,-618,292),shapely.box(-990,-122,-752,16),shapely.box(-1010,0,-790,80)]);vm=ras([vil]);do=nd.distance_transform_edt(1-vm)*U;cl_=np.hypot(GX-np.clip(GX,-770,-600),GZ-90)
+rough=(H-nd.gaussian_filter(H,9))*.35;H=np.where(sea>0,H,lerp(G0+rough*0+.12*nd.gaussian_filter(np.random.default_rng(5).normal(size=H.shape),4)*8*.12,H,ss(do,0,75)))
 # drain from SIPCOT to the Noyyal
-i=np.argmin(np.hypot(*(RV['NOY']['p']-sip-[90,190]).T))+3;jn=RV['NOY']['p'][i];a=sip+[90,96];
+i=np.argmin(np.abs(RV['NOY']['p'][:,0]+1012));jn=RV['NOY']['p'][i];a=sip+[64,52];
 mid=np.array([a,lerp(a,jn,.3)+[-3,0],lerp(a,jn,.65)+[4,0],jn]);tt=np.linspace(0,1,4);q=np.linspace(0,1,40);from scipy.interpolate import CubicSpline
-R['DRN']=CubicSpline(tt,mid)(q);W['DRN']=[(0,7),(1,8)];prof('DRN',start=HF[0]-1.4,end=RV['NOY']['y'][i]);print('drain',a.round(),jn.round(),RV['DRN']['y'][[0,-1]])
+R['DRN']=CubicSpline(tt,mid)(q);W['DRN']=[(0,7),(1,8)];prof('DRN',start=HF[0]-1.4,end=RV['NOY']['y'][i])
+for k in('CHA','CHB','CHC'):p=R[k];RV[k]=dict(p=p,y=np.linspace(YC-.1,YC-.45,len(p)),w=np.interp(np.linspace(0,1,len(p)),*zip(*W[k])))
+print('drain',a.round(),jn.round(),RV['DRN']['y'][[0,-1]])
 # ---- cut the river beds
-bank=np.zeros_like(H);order=['CUP','MOY','BUP','LBP','GAC','VEN','DRN','NOY','AMA','BHA','KOL','CAU']
+bank=np.zeros_like(H);order=['CHA','CHB','CHC','CUP','MOY','BUP','LBP','GAC','VEN','DRN','NOY','AMA','BHA','KOL','CAU']
 for k in order:
     r=RV[k];p,y,w=r['p'],r['y'],r['w'];n=6;f=np.linspace(0,len(p)-1,(len(p)-1)*n+1);px_,pz,py_,pw=[np.interp(f,np.arange(len(p)),v) for v in(p[:,0],p[:,1],y,w)]
     I=np.zeros(H.shape,np.uint8);ii=np.clip(((pz-Z0)/U).round().astype(int),0,NZ-1),np.clip(((px_-X0)/U).round().astype(int),0,NX-1);idx=np.full(H.shape,-1,np.int32);idx[ii]=np.arange(len(f));_,(a,b)=nd.distance_transform_edt(idx<0,return_indices=True);near=idx[a,b]
@@ -133,9 +151,16 @@ for k in order:
     inn=rr<1.25;bedh=lev-dep*(1-np.clip(rr,0,1.25)**2.2);nm_=(resmask==0)|(bi>len(f)*.5)
     if k in('CUP','MOY','BUP'):ok=resmask==0
     else:ok=(resmask==0)
-    out=ss(best,hw*1.2,hw*1.2+(16 if k not in('LBP','GAC','DRN') else 8));land=np.maximum(H,lev+.5)
+    out=ss(best,hw*1.2,hw*1.2+(16 if k not in('LBP','GAC','DRN','CHA','CHB','CHC') else 5));land=np.maximum(H,lev+.5)
     H=np.where(ok&(best<hw*1.2+20)&(sea==0),np.where(inn,bedh,lerp(lev+.45,land,out)),H)
-    bank=np.maximum(bank,(1-ss(best,hw*1.05,hw*1.05+9))*(1 if k not in('LBP','GAC') else .5))
+    bank=np.maximum(bank,(1-ss(best,hw*1.05,hw*1.05+9))*(1 if k not in('LBP','GAC') else .5)*(1 if k[:2]!='CH' else .7))
+# flat floor of the filter with a raised bank on both sides, and the lakes
+a_=np.abs(GZ-FZ_);inx=(GX>FX0-1)&(GX<FX1+1);H=np.where(inx&(a_<22.6),4.9,H);bk=(GX>FX0-14)&(GX<FX1+3)&(a_>=22.6)&(a_<44);H=np.where(bk,lerp(9.9,np.minimum(H,9.9),ss(a_,29,44)),H)
+bank[inx&(a_<44)]=0
+for n_,(lx_,lz_,r_) in enumerate(LK):
+    th=np.arctan2(GZ-lz_,GX-lx_);rr=np.hypot(GX-lx_,GZ-lz_)/(r_*(1+.13*np.sin(2*th+n_*1.7)+.08*np.sin(3*th+n_)+.04*np.sin(5*th+2*n_)));H=np.where(rr<1,np.minimum(H,G0-.5-3.4*(1-rr**2.6)),H);H=np.where((rr>=1)&(rr<1.35),np.maximum(H,G0+.75*np.exp(-((rr-1.12)/.1)**2)),H);bank=np.maximum(bank,np.where((rr>.7)&(rr<1.05),.4,0))
+for x_,z_ in FL:
+    q=np.maximum(np.abs(GX-x_)-24,np.abs(GZ-z_)-19);H=np.where(q<0,G0-.1,H)
 # river mouths meet the sea
 H=np.where(np.isfinite(H),H,0).astype(np.float32);print('height',H.min(),H.max())
 # ---- land cover
@@ -149,13 +174,13 @@ st=ras([proj(a) for a,c in zip(g,cl) if a.geom_type.endswith('LineString') and c
 wat[(resmask>0)]*=.0;wat[(bank>.2)]*=.15;wat[sea>0]=0
 for c,w,dd in FLAT:
     q=np.maximum(np.abs(GX-c[0])-w,np.abs(GZ-c[1])-dd);f=ss(q,-4,20);tree*=f;built*=f;wat*=f;crop=crop*f
-cover=np.clip(np.stack([tree,crop,built,wat],-1),0,1)
+f=ss(np.where(vm>0,0,do),0,18);wat*=f;built*=f*.8+.2*(f>.5);cover=np.clip(np.stack([tree,crop,built,wat],-1),0,1)
 # ---- farm areas (soft masks), half size
 def zone(gm,s=14):return np.clip(nd.gaussian_filter(ras([gm]),s/U),0,1)[::2,::2]
 LS=lambda k,a=0,b=1:shapely.LineString(RV[k]['p'][int(a*len(RV[k]['p'])):max(2,int(b*len(RV[k]['p'])))])
 pol=lambda *q:shapely.Polygon([P(*a) for a in q])
-zM=LS('CAU',.02,.24).buffer(95);zL=LS('LBP',.05,1).buffer(75).difference(zM);zA=LS('AMA',.12,.95).buffer(75);zD=pol((78.86,10.92),(79.3,11.22),(79.83,11.38),(79.87,10.95),(79.86,10.45),(79.4,10.32),(79.1,10.35),(78.93,10.7))
-zones=np.stack([zone(zM),zone(zL),zone(zA),zone(zD,20)],-1)
+off_=vil.buffer(20);zM=LS('CAU',.02,.24).buffer(95);zL=LS('LBP',.05,1).buffer(75).difference(zM);zA=LS('AMA',.12,.95).buffer(75);zD=pol((78.86,10.92),(79.3,11.22),(79.83,11.38),(79.87,10.95),(79.86,10.45),(79.4,10.32),(79.1,10.35),(78.93,10.7))
+zM,zL,zA=[a.difference(off_) for a in(zM,zL,zA)];zones=np.stack([zone(zM),zone(zL),zone(zA),zone(zD,20)],-1)
 # ---- write
 q8=lambda a,l=255:np.round(np.clip(a,0,1)*l).astype(np.uint8)
 h16=np.round((H+40)*256).astype(np.int32);assert h16.min()>=0 and h16.max()<65536
@@ -168,9 +193,10 @@ c4=(q8(cover,15)).astype(np.uint8);out=dict(nx=NX,nz=NZ,x0=X0,z0=Z0,u=U,
  b=pack((q8(bank[::2,::2],15)|resmask[::2,::2].astype(np.uint8)<<4).tobytes()),
  rivers={k:[[round(float(v),1) for v in RV[k]['p'][:,0]],[round(float(v),1) for v in RV[k]['p'][:,1]],[round(float(v),2) for v in RV[k]['y']],[round(float(v),1) for v in RV[k]['w']]] for k in order},
  dams={k:dict(x=round(float(d['c'][0]),1),z=round(float(d['c'][1]),1),yaw=round(d['yaw'],4),s=d['s'],b=round(d['B'],2),y=round(d['Y'],2),box=[round(v) for v in d['box']]) for k,d in DAMS.items()},
- sip=[round(float(sip[0]),1),round(HF[0],2),round(float(sip[1]),1)],farm=[round(float(farm[0]),1),round(HF[1],2),round(float(farm[1]),1)])
+ flt=dict(z=FZ_,x0=FX0,x1=FX1,yu=YU,yc=YC,g=G0),lakes=LK,fields=FL,dump=[float(dump[0]),round(HF[1],2),float(dump[1])],
+ sip=[round(float(sip[0]),1),round(HF[0],2),round(float(sip[1]),1)],farm=[float(farm[0]),G0,float(farm[1])])
 js='/* Real map of the Cauvery basin. Height: AWS Terrain Tiles (SRTM). Rivers, lakes, coast: OpenStreetMap through Overture Maps, ODbL. Land cover: ESA WorldCover 2021, CC BY 4.0. Built by blender/map.py. */\nwindow.GEO='+json.dumps(out,separators=(',',':'))+';\n'
-open('../../js/geo.js','w').write(js);print('MB',len(js)/1e6,{k:round(len(out[k])/1e6,2) for k in 'hczb'})
+open('geo.js','w').write(js);print('MB',len(js)/1e6,{k:round(len(out[k])/1e6,2) for k in 'hczb'})
 np.savez_compressed('final.npz',H=H,cover=cover,bank=bank,zones=zones,res=resmask,sea=sea)
 # preview
 from PIL import Image
