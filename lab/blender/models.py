@@ -1,0 +1,264 @@
+"""Water Lab models, built in Blender (bpy). Bevels, smooth shading by angle and baked ambient occlusion.
+Writes js/models.js for the website and water-lab-models.blend / .glb for editing. Y is up, 1 unit is about 1.5 m."""
+import bpy, bmesh, math, random, sys, json, base64
+import numpy as np
+from mathutils import Vector, Matrix, Euler
+from mathutils.bvhtree import BVHTree
+OUT = sys.argv[1]; random.seed(4)
+pi = math.pi
+def lin(h): h = h.lstrip('#'); return [((int(h[i:i+2], 16)/255+0.055)/1.055)**2.4 if int(h[i:i+2], 16) > 10 else int(h[i:i+2], 16)/255/12.92 for i in (0, 2, 4)]
+class M:
+    def __init__(s, name, maxedge=2.6, ao=4.0, ground=True): s.name, s.parts, s.maxedge, s.ao, s.ground = name, [], maxedge, ao, ground; ALL.append(s)
+    def _add(s, bm, c, mat, bevel, m, soft=38):
+        if bevel:
+            es = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > 0.6]
+            if es: bmesh.ops.bevel(bm, geom=es, offset=bevel, segments=1, affect='EDGES', clamp_overlap=True)
+        bm.transform(m); s.parts.append((bm, lin(c), mat, soft)); return s
+    def box(s, c, x, y, z, w, h, d, ry=0, b=0.06, mat='std', rx=0, rz=0):
+        bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); bm.transform(Matrix.Diagonal((w, h, d, 1)))
+        return s._add(bm, c, mat, min(b, w*.3, h*.3, d*.3), Matrix.Translation((x, y+h/2, z)) @ Euler((rx, ry, rz)).to_matrix().to_4x4())
+    def cyl(s, c, x, y, z, r, h, r2=None, seg=20, b=0.05, mat='std', axis='y', cap=True):
+        bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=cap, segments=seg, radius1=r, radius2=r if r2 is None else max(r2, .001), depth=h)
+        R = {'y': Matrix.Rotation(-pi/2, 4, 'X'), 'x': Matrix.Rotation(pi/2, 4, 'Y'), 'z': Matrix.Identity(4)}[axis]
+        return s._add(bm, c, mat, b if cap else 0, Matrix.Translation((x, y+(h/2 if axis == 'y' else 0), z)) @ R)
+    def ball(s, c, x, y, z, r, sy=1, sub=2, mat='std', noise=0):
+        bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=r)
+        if noise:
+            for v in bm.verts: v.co *= 1 + random.uniform(-noise, noise)
+        return s._add(bm, c, mat, 0, Matrix.Translation((x, y, z)) @ Matrix.Diagonal((1, sy, 1, 1)), 80)
+    def ext(s, c, pts, length, x=0, y=0, z=0, ry=0, b=0.05, mat='std', soft=38):
+        """Profile [(u, y)] pushed out along the other horizontal axis. ry=0: u is x, length is along z."""
+        bm = bmesh.new(); a = [bm.verts.new((u, v, -length/2)) for u, v in pts]; f = bm.faces.new(a); r = bmesh.ops.extrude_face_region(bm, geom=[f]); bmesh.ops.translate(bm, vec=(0, 0, length), verts=[g for g in r['geom'] if isinstance(g, bmesh.types.BMVert)]); bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        return s._add(bm, c, mat, b, Matrix.Translation((x, y, z)) @ Matrix.Rotation(ry, 4, 'Y'), soft)
+    def lathe(s, c, pts, x=0, y=0, z=0, seg=24, mat='std', soft=50):
+        bm = bmesh.new(); vs = [[bm.verts.new((r*math.cos(2*pi*i/seg), h, r*math.sin(2*pi*i/seg))) for i in range(seg)] for r, h in pts]
+        for a, b_ in zip(vs, vs[1:]):
+            for i in range(seg): bm.faces.new((a[i], b_[i], b_[(i+1) % seg], a[(i+1) % seg]))
+        return s._add(bm, c, mat, 0, Matrix.Translation((x, y, z)), soft)
+    def tube(s, c, pts, r, seg=8, mat='metal', r2=None):
+        P = [Vector(p) for p in pts]; bm = bmesh.new(); rings = []
+        for i, p in enumerate(P):
+            t = (P[min(i+1, len(P)-1)]-P[max(i-1, 0)]).normalized(); u = t.orthogonal().normalized() if i == 0 else (u - t*u.dot(t)).normalized(); w = t.cross(u); q = r if r2 is None else r+(r2-r)*i/(len(P)-1)
+            rings.append([bm.verts.new(p+(u*math.cos(2*pi*k/seg)+w*math.sin(2*pi*k/seg))*q) for k in range(seg)])
+        for a, b_ in zip(rings, rings[1:]):
+            for k in range(seg): bm.faces.new((a[k], a[(k+1) % seg], b_[(k+1) % seg], b_[k]))
+        bm.faces.new(rings[0][::-1]); bm.faces.new(rings[-1]); return s._add(bm, c, mat, 0, Matrix.Identity(4), 50)
+    def rail(s, x0, z0, x1, z1, y, c='#e0b23a', h=1.0):
+        n = max(1, round(math.hypot(x1-x0, z1-z0)/1.6))
+        for i in range(n+1): t = i/n; s.tube(c, [(x0+(x1-x0)*t, y, z0+(z1-z0)*t), (x0+(x1-x0)*t, y+h, z0+(z1-z0)*t)], .045, 5)
+        for k in (.55, 1): s.tube(c, [(x0, y+h*k, z0), (x1, y+h*k, z1)], .045, 5)
+        return s
+    def quadsheet(s, c, rows, mat='std', soft=60):
+        bm = bmesh.new(); V = [[bm.verts.new(p) for p in r] for r in rows]
+        for a, b_ in zip(V, V[1:]):
+            for i in range(len(a)-1): bm.faces.new((a[i], a[i+1], b_[i+1], b_[i]))
+        return s._add(bm, c, mat, 0, Matrix.Identity(4), soft)
+ALL = []
+CON, CON2, STEEL, DARK, RED, YEL = '#b9b3a4', '#a39c8b', '#8b979b', '#3d484c', '#b5392b', '#e0a92e'
+# ---------------- Mettur dam. Upstream is -z. Sill of the flood gates at y 19.5, crest road at 25.
+m = M('dam', 3.4, 7)
+for sx in (-1, 1):
+    for i in range(4):
+        w = 6.3; x = sx*(27.6+w/2+i*w); m.ext(['#b3ab98', '#aaa28f', '#b8b09e', '#a69e8c'][i], [(2.2, -3), (2.2, 25), (-2.2, 25), (-2.2, 22), (-15, 1.5), (-15, -3)], w-.1, x, 0, 0, pi/2, .1)
+        for k in range(1, 6): m.box('#978f7c', x, 25-k*4.0, 2.6+(k*4.0-3)*12.8/20.5 if k*4 > 3 else 2.4, w-.5, .16, .34, b=.03)
+    m.box('#c4bdac', sx*40.4, 24.9, 0, 25.6, .5, 5.4)
+    for z in (-2.5, 2.5): m.box('#d5cfbf', sx*40.4, 25.4, z, 25.6, .95, .32)
+prof = [(-2.4, -3), (-2.4, 17.5), (-1.8, 19), (-.6, 19.5), (.8, 19.3), (2.4, 18.3), (4.2, 16.2), (6.4, 12.9), (8.8, 9), (11, 5.4), (13.2, 2.9), (15.6, 1.9), (18, 2.4), (18, -3)]
+for i in range(16): m.ext(['#aca592', '#a59e8b'][i % 2], [(-a, b) for a, b in prof], 3.17, (i-7.5)*3.2, 0, 0, pi/2, 0)
+for i in range(17):
+    x = (i-8)*3.2; e = i in (0, 16)
+    m.ext('#c2bbaa', [(3.4, 12), (3.4, 25), (-3.4, 25), (-4.6, 20), (-6.4, 14)], .62 if not e else 1.1, x, 0, 0, pi/2, .1)
+    for z in (-1.1, 1.1): m.box(STEEL, x, 26, z, .3, 4.4, .3, mat='metal', b=.03)
+m.box('#c9c2b1', 0, 24.9, .6, 53, .55, 6)
+for z in (-2.2, 3.4): m.box('#d8d2c2', 0, 25.45, z, 53, .95, .3)
+m.box(STEEL, 0, 30.2, 0, 52.4, .5, 2.8, mat='metal')
+for i in range(16): m.box('#2f6f8f', (i-7.5)*3.2, 30.7, 0, 2.1, 1.1, 1.7, b=.12); m.cyl(YEL, (i-7.5)*3.2, 31.0, 1.0, .35, 1.6, axis='x', mat='metal')
+for sx in (-1, 1): # stone towers beside the flood gates
+    x = sx*29.3; m.box('#9b8f77', x, 17, 0, 4.6, 13.4, 5.4, b=.18); m.box('#b7aa8e', x, 30.4, 0, 5.4, .7, 6.2, b=.15)
+    for dx in (-1.9, 1.9):
+        for dz in (-2.2, 2.2): m.box('#b7aa8e', x+dx, 31.1, dz, .7, 3.4, .7, b=.08)
+    m.box('#b7aa8e', x, 34.5, 0, 5.2, .6, 6, b=.12); m.lathe('#a8462f', [(3.0, 0), (2.7, .8), (1.9, 1.8), (.8, 2.6), (.25, 3), (.12, 4), (0.01, 4.6)], x, 35.1, 0, 20)
+    for k in range(3): m.box('#4a4438', x, 19.4+k*3.6, 2.75, 1.1, 1.9, .12, b=0)
+    m.ext('#8f8671', [(-2.5, -3), (-2.5, 19), (-7, 14), (-19, 4.6), (-19, -3)], 1.0, sx*26.2, 0, 0, pi/2, .1)
+for x in (-34.2, -31.2, 31.2, 34.2): m.cyl('#5c5748', x, 5.2, 12.4, 1.45, 3.2, axis='z', seg=22); m.cyl(DARK, x, 5.2, 14.05, 1.1, .1, axis='z', seg=22, b=0)
+m.box('#d9d3c4', -23.5, -2, 21.5, 3.6, 28.4, 1.1, b=.12); m.box('#22333a', -23.5, .9, 22.1, 1.5, 22.6, .1, b=0)
+for f in range(0, 121, 10): m.box('#c9261d' if f % 20 == 0 else '#26363c', -24.75, .93+22.2*f/120, 22.1, .75 if f % 20 == 0 else .45, .16, .08, b=0)
+g = M('gate', 9, 2, False); g.box(RED, 0, 0, 0, 2.56, 4.3, .22, b=.03, mat='metal')
+for k in range(4): g.box('#8e2a20', 0, .35+k*1.05, .2, 2.5, .22, .26, b=.02, mat='metal')
+for x in (-.8, .8): g.box('#8e2a20', x, 0, .2, .18, 4.3, .2, b=.02, mat='metal'); g.box(DARK, x, 4.3, 0, .1, 6, .1, b=0, mat='metal')
+# ---------------- factories (footprint 14 x 18, front is +z)
+def base(m, c='#b4aa97', w=14.4, d=18): m.box(c, 0, -.4, 0, w, .7, d, b=.08)
+def shed(m, wall, roof, x, z, w, h, d, n=4, y=.3):
+    m.box(wall, x, y, z, w, h, d, b=.05); m.box('#8b8577', x, y, z, w+.2, .7, d+.2, b=.04); s = d/n
+    for i in range(n): zz = z-d/2+(i+.5)*s; m.ext(roof, [(s/2, 0), (-s/2, 0), (-s/2, 2.0)], w+.3, x, y+h, zz, pi/2, .03); m.box('#a9cbd2', x, y+h+.35, zz+s/2-.06, w-.6, 1.25, .1, b=0, rx=0) if i < n else 0
+    for i in range(int(w//2.4)): m.box('#31474f', x-w/2+1.5+i*2.4, y+h*.52, z+d/2+.03, 1.4, 1.0, .1, b=0)
+    for i in range(int(d//2.6)):
+        for sx in (-1, 1): m.box('#31474f', x+sx*(w/2+.03), y+h*.52, z-d/2+1.6+i*2.6, .1, 1.0, 1.4, b=0)
+def chimney(m, x, z, h, c='#a5533b'):
+    m.cyl(c, x, .3, z, .95, h, .58, 18); 
+    for k in (0.93, .8): m.cyl('#e9e3d6', x, .3+h*k, z, .95-.37*k+.05, h*.05, seg=18, b=0)
+    m.cyl(DARK, x, .3+h, z, .66, .3, seg=18)
+def sump(m): m.box('#8f897b', 3.2, .2, 7.3, 5.4, 1.5, 2.8, b=.08); m.box('#26302f', 3.2, 1.55, 7.3, 4.6, .2, 2.1, b=0); m.cyl(STEEL, 5.6, .2, 7.3, .5, 1.9, mat='metal')
+m = M('textile'); base(m); shed(m, '#d8c7a4', '#a8573f', -1, -3, 11.6, 4.6, 10.5, 4); chimney(m, 5.4, -7.2, 13)
+for i, c in enumerate(['#8a1f5c', '#1f5c8a', '#c98a1b']): m.cyl('#cfcabd', -5.2+i*2.6, .3, 4.6, 1.05, 2.2, seg=20); m.cyl(c, -5.2+i*2.6, 2.4, 4.6, .92, .18, seg=20, b=0)
+for i in range(3): # drying racks with dyed cloth
+    m.tube(DARK, [(-6.2+i*2.4, .3, 7.6), (-6.2+i*2.4, 3.4, 7.6)], .07, 6); m.box(['#b3286f', '#2773a8', '#e0a02a'][i], -5+i*2.4, 1.2, 7.6, 1.9, 2.0, .06, b=0)
+m.tube(DARK, [(-6.4, 3.35, 7.6), (.9, 3.35, 7.6)], .06, 6); sump(m)
+m = M('tannery'); base(m); shed(m, '#c0a88a', '#6d5a48', -1.4, -3.4, 10.8, 4, 9.4, 3); chimney(m, 5.6, -7.2, 10, '#8a6f5a')
+for i in range(3):
+    m.cyl('#7a5230', -4.6+i*3.0, 2.3, 4.1, 1.5, 2.2, axis='x', seg=22, b=.08); m.box(DARK, -4.6+i*3, .3, 4.1, 2.6, 1.1, 1.6, mat='metal')
+    for k in (-.7, .7): m.cyl('#3f2c1b', -4.6+i*3.0+k, 2.3, 4.1, 1.56, .22, axis='x', seg=22, b=0)
+for i in range(4): m.box(['#a8713f', '#8a5a30', '#b98654', '#7b4d29'][i], -6+i*1.5, 1.1, 7.7, 1.1, 1.8, .07, b=0)
+m.tube(DARK, [(-6.8, 2.95, 7.7), (-.8, 2.95, 7.7)], .06, 6); sump(m)
+m = M('chemical'); base(m); shed(m, '#cdd3cf', '#54707a', -3.2, -4.6, 7.2, 5, 7.4, 2)
+for x, z, r, h, c in [(3.6, -5.8, 1.9, 7.4, '#e8e6dc'), (3.6, -1.2, 1.9, 5.8, '#d9b23c'), (-4.8, 2.4, 1.5, 4.4, '#e8e6dc'), (-1.2, 2.4, 1.5, 4.4, '#e8e6dc')]:
+    m.cyl(c, x, .3, z, r, h, seg=26); m.lathe(c, [(r, 0), (r*.8, .5), (r*.35, .85), (.01, .95)], x, .3+h, z, 26); m.cyl('#b5392b', x, .3+h*.62, z, r+.03, .4, seg=26, b=0)
+m.cyl(STEEL, .4, .3, -7.2, .75, 14.5, .6, 16, mat='metal')
+for k in range(5): m.cyl(DARK, .4, 2.6+k*2.6, -7.2, .98, .22, seg=16, mat='metal')
+m.tube(STEEL, [(.4, 13.6, -7.2), (2.4, 13.6, -7.2), (3.6, 11, -5.8), (3.6, 8.6, -5.8)], .2); m.tube('#b5392b', [(3.6, 5, -1.2), (.6, 5, -1.2), (.6, 3.4, 2.4), (-1.2, 3.4, 2.4)], .16); m.rail(-6.6, 4.6, 0, 4.6, .3); sump(m)
+m = M('bleach'); base(m); shed(m, '#e6e8e4', '#7f9aa3', -1, -3.4, 11.4, 4.4, 9.8, 3); chimney(m, 5.8, -7.4, 9, '#c9c4b8')
+for i in range(3): m.box('#c4c8c4', -5+i*3, .3, 4.5, 2.5, 1.7, 3, b=.08); m.box('#eef3ef', -5+i*3, 1.85, 4.5, 2.1, .2, 2.6, b=0); m.cyl(STEEL, -5+i*3, 2.6, 4.5, .55, 2.4, axis='x', mat='metal')
+sump(m)
+# ---------------- treatment units on 13 x 13 pads. Water box inside is drawn by the website.
+def tank(m, w=11, h=5, d=7, z=-.5, c='#c3beb1'):
+    t = .4; m.box('#a49d8e', 0, -.3, 0, 13.2, .7, 13.2, b=.08); m.box(c, 0, .4, z-d/2, w, h, t, b=.07); m.box(c, -w/2+t/2, .4, z, t, h, d, b=.07); m.box(c, w/2-t/2, .4, z, t, h, d, b=.07); m.box(c, 0, .3, z, w, .3, d, b=.04)
+    m.box(c, 0, .4, z+d/2, w, .8, t, b=.07); m.box('#6c7a7d', 0, 5.1 if h == 5 else .1+h, z+d/2, w, .3, t, b=.05, mat='metal')
+    m.box('#dff1f0', 0, 1.2, z+d/2, w-.8, h-1.0, .12, b=0, mat='glass')
+    m.box('#8d9793', 0, .4+h, z-d/2-.5, w, .16, 1.4, b=.03, mat='metal'); m.rail(-w/2, z-d/2-1.1, w/2, z-d/2-1.1, .5+h, h=.9)
+m = M('u_screen', 2); tank(m)
+for i in range(15): m.box('#6f7d82', -.2, .5, -3.55+i*.44, .16, 6.4, .14, rz=-.32, b=0, mat='metal')
+m.box(YEL, 1.4, 6.3, -.5, 1.5, 1.0, 7.4, b=.12); m.box('#4d6a3c', 3.9, .4, 5.0, 3, 1.7, 2, b=.1); m.box(YEL, 2.3, 5.2, 4.4, 2.6, .25, 1.7, rz=.35, mat='metal')
+m = M('u_neutral', 2); tank(m)
+for x, c in ((-3.2, '#eceade'), (3.2, '#d9772b')): m.lathe(c, [(1.15, 0), (1.15, 1.8), (1.0, 2.05), (.3, 2.3), (.01, 2.3)], x, 7.2, -3.2, 22); m.lathe(c, [(.2, 0), (1.15, .9)], x, 6.3, -3.2, 22); m.tube(STEEL, [(x, 6.4, -3.2), (x, 5.7, -3.2), (x*.8, 5.7, -1.6)], .16); [m.tube(DARK, [(x+a, 5.4, -3.2+b_), (x+a, 7.3, -3.2+b_)], .08) for a in (-.9, .9) for b_ in (-.7, .7)]
+m.box(STEEL, 0, 5.4, -.5, .9, .3, 7.4, mat='metal'); m.cyl('#2f6f8f', 0, 5.7, -.5, .5, 1.2, mat='metal'); m.box('#e9ece8', 4.7, 5.5, 3.1, 1.2, 1.5, .5, b=.08); m.box('#1d3b36', 4.7, 6.0, 3.37, .9, .6, .04, b=0)
+m = M('u_coag', 2); tank(m); m.lathe('#f0efe8', [(.25, 0), (1.5, 1.4), (1.5, 4.2), (1.2, 4.7), (.3, 5), (.01, 5)], -4.2, 5.9, -5.0, 24)
+for a in (-1.1, 1.1):
+    for b_ in (-1, 1): m.tube(DARK, [(-4.2+a, .4, -5+b_), (-4.2+a, 7.4, -5+b_)], .1)
+m.tube('#5aa0a8', [(-4.2, 6, -5), (-4.2, 5.7, -4), (-3.6, 5.6, -2)], .18)
+for x in (-2.6, 2.6): m.box(STEEL, x, 5.4, -.5, .8, .3, 7.4, mat='metal'); m.cyl('#2f6f8f', x, 5.7, -.5, .5, 1.1, mat='metal')
+m = M('u_settle', 2); tank(m); m.ext('#b3ad9f', [(-5.1, .6), (5.1, .6), (5.1, 2.6), (1.4, .75), (-1.4, .75), (-5.1, 2.6)], 6.2, 0, 0, -.5, b=0)
+for x in (-4.4, 4.4): m.box('#7f8a8c', x, 4.6, -.5, .5, .5, 6.4, mat='metal')
+m.tube('#6b4a2e', [(0, .6, -4.2), (0, .8, -6), (3, .8, -6)], .3); m.cyl('#6b4a2e', 4.2, .4, -5.6, .9, 1.7, mat='metal')
+m = M('u_bio', 2); tank(m); m.tube(STEEL, [(-5.9, 1, -5.4), (-5.9, 6.1, -5.4), (-5.9, 6.1, -.5), (-4.8, 6.1, -.5), (-4.8, .95, -.5), (4.8, .95, -.5)], .2)
+for i in range(6): m.tube('#4c5b60', [(-4+i*1.6, .95, -3.4), (-4+i*1.6, .95, 2.4)], .11, 6)
+m.box('#2f8f6f', -4, .4, 4.9, 3, 1.6, 1.6, b=.12); m.cyl(DARK, -2, .9, 4.9, .7, .8, axis='x', mat='metal')
+m = M('u_filter', 2); m.box('#a49d8e', 0, -.3, 0, 13.2, .7, 13.2, b=.08); m.box('#7d898c', 0, .4, 0, 7.4, .7, 5.2, mat='metal')
+for x in (-3.4, 3.4):
+    for z in (-2.3, 2.3): m.box('#5e6c70', x, 1.0, z, .36, 9.6, .36, mat='metal')
+m.box('#7d898c', 0, 10.4, 0, 7.4, .5, 5.2, mat='metal'); m.box('#dff1f0', 0, 1.1, 2.2, 6.6, 9.3, .12, b=0, mat='glass'); m.box('#dff1f0', -3.3, 1.1, 0, .12, 9.3, 4.4, b=0, mat='glass'); m.box('#dff1f0', 3.3, 1.1, 0, .12, 9.3, 4.4, b=0, mat='glass'); m.box('#cfd6d3', 0, 1.1, -2.2, 6.6, 9.3, .2, b=0)
+m.tube(STEEL, [(-6, .6, 0), (-6, 11.6, 0), (0, 11.6, 0), (0, 10.8, 0)], .3); m.tube(STEEL, [(3.6, .8, 0), (6, .8, 0)], .3); m.rail(-3.6, -4, 3.6, -4, .4); m.cyl('#2f6f8f', 5, .4, -3.4, .8, 1.8, mat='metal')
+m = M('u_ro', 2); m.box('#a49d8e', 0, -.3, 0, 13.2, .7, 13.2, b=.08)
+for x in (-4.6, 0, 4.6): 
+    for z in (-4.6, -1.8): m.box('#2f6f8f', x, .4, z, .26, 7.2, .26, mat='metal')
+for r in range(3):
+    for k in range(2): z = -4.0+k*1.7; m.cyl('#eef1ee', 0, 2+r*2.2, z, .72, 10.6, axis='x', seg=22, b=.08); [m.cyl('#8c989b', sx*5.35, 2+r*2.2, z, .8, .35, axis='x', seg=22, mat='metal') for sx in (-1, 1)]
+for y, c in ((2, '#3aa0c8'), (6.4, '#b98a3a')): m.tube(c, [(5.7, y, -4), (6.1, y, -4), (6.1, y, 2.4), (5.4, 2.6, 2.4)], .16)
+m.box('#8c989b', 0, .4, 2.6, 9.4, .5, 2.6, mat='metal'); m.cyl('#dff1f0', 0, 2.6, 2.6, 1.35, 9.4, axis='x', seg=28, b=0, mat='glass', cap=False); [m.cyl('#7d898c', sx*4.8, 2.6, 2.6, 1.5, .5, axis='x', seg=28, mat='metal') for sx in (-1, 1)]
+m.box('#c9372c', -4.6, .4, 5.2, 2.2, 1.6, 1.4, b=.15); m.cyl(STEEL, -2.6, 1.2, 5.2, .55, 1.8, axis='x', mat='metal')
+r = M('stirrer', 9, 2, False); r.tube(STEEL, [(0, 1.2, 0), (0, 5.4, 0)], .11); [r.box('#c9a23a', sx*.95, 1.3+k*1.5, 0, 1.8, .55, .1, b=.02, mat='metal', rx=.35*sx) for k in range(2) for sx in (-1, 1)]
+r = M('rake', 9, 2, False); r.box(YEL, 0, 0, 0, .5, .35, 6.3, mat='metal'); [r.box(DARK, -.3, -.1, -2.9+i*.45, .5, .12, .08, b=0, mat='metal') for i in range(14)]
+r = M('scraper', 9, 2, False); r.box(YEL, 0, 5.5, -.5, 1.1, .4, 8, mat='metal'); r.tube(DARK, [(0, 5.5, -.5), (0, 1.6, -.5)], .1); r.box('#5e6c70', 0, 1.2, -.5, .2, .6, 5.6, mat='metal')
+# ---------------- other stations
+m = M('inlet'); m.box('#a49d8e', 0, -.3, 0, 11, .7, 11, b=.08); [m.box('#b9b3a4', a*4.2, .4, b_*4.2, 9 if b_ else .5, 2.6, .5 if b_ else 8.4, b=.08) for a, b_ in ((0, 1), (0, -1), (1, 0), (-1, 0))]; m.box('#c9372c', 0, 3.1, -4.2, 2.4, 1.5, 1.2, b=.12); m.rail(-4.2, 4.6, 4.2, 4.6, 3, h=.9)
+m = M('clean', 2.2); m.cyl('#a49d8e', 0, -.3, 0, 7, .7, seg=36); m.lathe('#e3e6e1', [(5.7, 0), (5.7, 6.6), (5.95, 6.6), (5.95, 7), (5.4, 7), (5.4, .2)], 0, .4, 0, 40); m.lathe('#2b7f9e', [(5.74, 0), (5.74, .7)], 0, 5.2, 0, 40)
+m.box('#dfe9e8', 0, 1.2, 5.62, 1.6, 5.0, .3, b=.05, mat='metal'); m.box('#17343c', 0, 1.4, 5.8, 1.1, 4.6, .06, b=0); [m.tube(YEL, [(5.9, .4, a), (5.9, 7.6, a)], .06, 5) for a in (-.4, .4)]; [m.tube(YEL, [(5.9, 1+k*.7, -.4), (5.9, 1+k*.7, .4)], .05, 5) for k in range(9)]
+m = M('brine'); m.box('#a49d8e', 0, -.3, 0, 6, .7, 6, b=.08); m.cyl('#d8c9a0', 0, .4, 0, 2.2, 3.4, seg=28); m.lathe('#d8c9a0', [(2.2, 0), (1.6, .5), (.01, .8)], 0, 3.8, 0, 28); m.cyl('#a56a2a', 0, 2.2, 0, 2.24, .5, seg=28, b=0)
+m = M('sludge'); m.box('#a49d8e', 0, -.3, 0, 6, .7, 6, b=.08); m.ext('#7a5a3c', [(-2.2, 1.6), (2.2, 1.6), (2.2, 4), (-2.2, 4)], 4.4, b=.1); m.ext('#7a5a3c', [(-.5, .4), (.5, .4), (2.2, 1.6), (-2.2, 1.6)], 4.4, b=.05); [m.box(DARK, a*2, .3, b_*2, .3, 1.8, .3, mat='metal') for a in (-1, 1) for b_ in (-1, 1)]; m.box('#4a3524', 0, 3.75, 0, 3.8, .2, 3.9, b=0)
+m = M('evap'); m.box('#a49d8e', 0, -.3, 0, 19, .7, 15, b=.08)
+for i in range(3):
+    for k in range(2):
+        x, z = -6+i*4.7, -3.4+k*6.2; m.box('#cfc6b2', x, .4, z, 4.3, .7, 5.6, b=.06); m.box('#7fb0ad' if i == 0 else '#c7cfc0' if i == 1 else '#efeee6', x, 1.0, z, 3.7, .16, 5, b=0)
+m.cyl('#8c989b', 7.3, .4, -4.5, 1.3, 6.2, seg=22, mat='metal'); m.lathe('#8c989b', [(1.3, 0), (.6, 1), (.4, 2)], 7.3, 6.6, -4.5, 22, 'metal'); m.box('#2f6f8f', 7.3, .4, -1, 2.6, 2, 2.6, b=.12)
+m = M('yard'); m.box('#a49d8e', 0, -.3, 0, 17, .7, 15, b=.08)
+for i in range(3): m.box('#b9ab90', -5.2+i*4.2, .4, -3.2, 3.8, .7, 6.4, b=.06); m.box(['#5a4230', '#75583e', '#92704e'][i], -5.2+i*4.2, 1.0, -3.2, 3.2, .2, 5.8, b=0)
+m.box('#d9d4c6', 5.4, .4, 4, 5, 3.2, 5.4, b=.06); m.ext('#4f7f6a', [(-3, 0), (3, 0), (0, 1.6)], 6, 5.4, 3.6, 4, b=.05)
+for i in range(9): m.box('#e8d9a8', -6.4+(i % 3)*1.5, .4+(i//3)*.8, 4.6+(i % 2)*.1, 1.3, .8, 1.7, ry=.05*(i % 3-1), b=.2)
+m = M('truck', 2, 2); m.box('#d98a1f', 0, .75, 2.2, 2.1, 1.9, 1.7, b=.2); m.box('#22343a', 0, 1.65, 3.02, 1.8, .8, .1, b=0); m.ext('#3d7a4f', [(-1.05, 1.2), (1.05, 1.2), (1.2, 2.7), (-1.2, 2.7)], 4.4, 0, 0, -1.1, b=.05); m.box('#5a4230', 0, 2.45, -1.1, 1.9, .5, 4, b=.2); m.box(DARK, 0, .6, 0, 1.4, .3, 6, mat='metal'); [m.cyl('#1f2426', sx*.95, .55, z, .55, .4, axis='x', seg=16) for sx in (-1, 1) for z in (2.2, -.8, -2.3)]
+m = M('canal'); m.box('#b9b3a4', 0, -2, 0, 9, 3, 7, b=.1); m.box('#d8c7a4', -2, 1, -1, 4.2, 3.8, 4, b=.08); m.ext('#a8573f', [(-2.7, 0), (2.7, 0), (0, 1.7)], 5, -2, 4.8, -1, b=.05); m.box('#31474f', -2, 2.4, 1.03, 1.2, 1.3, .1, b=0); m.cyl('#2f6f8f', 2.5, 1, -1, 1, 1.6, mat='metal'); m.tube(STEEL, [(2.5, 2.2, -1), (2.5, 2.2, -4), (2.5, 4, -8)], .55, 12)
+m = M('pump'); m.box('#a49d8e', 0, -.3, 0, 5, .7, 5, b=.08); m.box('#dcd3bd', 0, .4, -.8, 3.2, 2.6, 2.4, b=.06); m.ext('#a8573f', [(-2, 0), (2, 0), (0, 1.2)], 3.2, 0, 3, -.8, b=.05); m.cyl('#2f8f6f', 1.6, .4, 1.4, .6, 1.3, mat='metal'); m.tube(STEEL, [(1.6, 1, 1.4), (4, 1, 1.4), (5.6, -1, 1.4)], .3)
+m = M('outfall'); m.box('#a39c8b', 0, -2.4, 0, 4.4, 3.4, 5.4, b=.1); m.cyl('#5c5748', 2.2, .1, 0, 1.0, 1.2, axis='x', seg=22); m.box('#dcd3bd', -.4, 1, -1.4, 2, 2.4, 1.8, b=.06); m.box('#2f6f8f', -.4, 3.4, -1.4, 2.4, .2, 2.2, b=.03); m.tube(STEEL, [(-.4, 3.5, -1.4), (-.4, 6.2, -1.4)], .08); m.box('#1f4b66', -.4, 5.2, -1.4, 1.5, .08, 1, rx=.5, b=0)
+m = M('buoy', 2, 2, False); m.cyl(YEL, 0, -.3, 0, .9, .7, seg=20, b=.15); m.tube(DARK, [(0, .4, 0), (0, 2.4, 0)], .08); m.ball('#d43a2a', 0, 2.5, 0, .24); [m.tube(DARK, [(math.cos(a)*.7, .4, math.sin(a)*.7), (0, 1.8, 0)], .05, 5) for a in (0, 2.1, 4.2)]
+# ---------------- village and countryside
+def house(n, wall, roof, w, d, h=2.7):
+    m = M(n, 2.2); m.box('#a98f6c', 0, -.3, 0, w+1.6, .7, d+1.8, b=.06); m.box(wall, 0, .4, 0, w, h, d, b=.05); m.ext(roof, [(-w/2-.9, 0), (w/2+.9, 0), (w/2+.9, .15), (0, 2.1), (-w/2-.9, .15)], d+1.4, 0, .4+h, 0, b=.03)
+    for i in range(int((d+1.2)//.7)): m.ext('#00000'+'0' if 0 else roof, [(-w/2-.95, .12), (0, 2.22), (w/2+.95, .12), (0, 2.08)], .16, 0, .4+h, -(d+1.2)/2+.35+i*.7, b=0)
+    m.box('#5b3a22', 0, .4, d/2+.03, 1, 1.9, .1, b=0); [m.box('#2e6f73', x, 1.4, d/2+.03, .9, .9, .1, b=0) for x in (-w*.3, w*.3)]; [m.tube('#6b4a2e', [(x, .4, d/2+.8), (x, 3.2, d/2+.6)], .09, 6, 'std') for x in (-w/2, 0-w*.17, w*.17, w/2)]
+house('house1', '#f0d9a8', '#a94f33', 6, 5); house('house2', '#a9cfc9', '#8f4630', 5.2, 6); house('house3', '#e8b9a0', '#b0603c', 7, 4.6)
+m = M('gopuram', 1.6, 2.4); m.box('#b79f7c', 0, -.3, 0, 13, .8, 10, b=.1); m.box('#caa983', 0, .5, 0, 8.6, 4.2, 5.6, b=.1); m.box('#2c1d14', 0, .5, 2.8, 2, 3.2, .2, b=0)
+TC = ['#d9675a', '#4fa3a0', '#e7b84a', '#7fae52', '#d9675a', '#5b8fc0']
+for t in range(6):
+    w, d, y = 8.2-t*1.0, 5.2-t*.62, 4.7+t*1.75; m.box('#ead9b0', 0, y, 0, w, 1.35, d, b=.05); m.box(TC[t], 0, y+1.35, 0, w+.45, .4, d+.45, b=.1); n = 7-t
+    for i in range(n):
+        for sz in (-1, 1): x = (i-(n-1)/2)*(w/n); m.box(TC[(t+i+1) % 6], x, y+.1, sz*(d/2+.08), .42, .95, .3, b=.06); m.ball('#f4e3c0', x, y+1.17, sz*(d/2+.1), .2, sub=1)
+    m.box('#4a2f20', 0, y+.1, d/2+.05, .7, 1.05, .2, b=0)
+m.cyl('#c98a3a', 0, 15.6, 0, 1.05, 2.9, axis='x', seg=18, b=.1); [m.lathe('#e6b530', [(.3, 0), (.34, .3), (.12, .6), (.05, 1.1), (.01, 1.2)], -1+i, 16.5, 0, 10, 'metal') for i in range(3)]
+for a in (-1, 1): m.box('#c94f43', a*6, .5, 0, .5, 2, 9.6, b=.05); m.box('#f0e8d6', a*6, .5, 1, .54, 2, .8, b=0); m.box('#f0e8d6', a*6, .5, -2, .54, 2, .8, b=0)
+m = M('watertower'); [m.tube('#b9b3a4', [(a*1.9, 0, b_*1.9), (a*1.6, 8, b_*1.6)], .3, 8, 'std') for a in (-1, 1) for b_ in (-1, 1)]; [m.box('#b9b3a4', 0, y, z, 3.6, .25, .25) for y in (3, 6) for z in (-1.7, 1.7)]; m.cyl('#d5dbd6', 0, 8, 0, 2.9, 3.2, seg=28, b=.12); m.lathe('#5b8fb0', [(3.1, 0), (1.8, .7), (.01, 1.1)], 0, 11.2, 0, 28)
+m = M('bridge', 3); m.box('#b9b3a4', 0, 4.1, 0, 34, .7, 5.4, b=.08); [m.box('#d8d2c2', 0, 4.8, z, 34, .9, .3, b=.05) for z in (-2.5, 2.5)]; [m.ext('#a69e8c', [(-.7, -3), (.7, -3), (.7, 4.2), (-.7, 4.2)], 4.4, x, 0, 0, b=.15) for x in (-10, 0, 10)]
+for s in (-1, 1): m.ext('#a69e8c', [(s*17, 4.8), (s*17, 0), (s*28, 1.6), (s*28, 2.1)] if s > 0 else [(s*17, 0), (s*17, 4.8), (s*28, 2.1), (s*28, 1.6)], 5.4, b=0)
+m = M('coracle', 2, 1.5, False); m.lathe('#5b4128', [(.2, .02), (1.0, .06), (1.5, .4), (1.62, .85), (1.5, .85), (1.38, .45), (.9, .16), (.01, .12)], 0, -.2, 0, 22); m.box('#b0322c', 0, .4, 0, .5, .95, .4, b=.12); m.ball('#6b432b', 0, 1.6, 0, .25); m.cyl('#e9dcae', 0, 1.72, 0, .5, .22, .1, 14, 0); m.tube('#a98552', [(-.8, 2, .3), (1.6, -.3, 1)], .05, 5, 'std')
+m = M('fish', 9, 1, False); m.ball('#b9cdd2', 0, 0, 0, .5, .55, 2); m.quadsheet('#8fb0b8', [[(0, .3, -.45), (0, -.3, -.45)], [(0, .42, -.95), (0, -.42, -.95)]])
+m = M('heron', 9, 1, False); m.ball('#f4f4ee', 0, 1.5, 0, .42, .8, 2); m.tube('#f4f4ee', [(0, 1.6, .3), (0, 2.1, .55), (0, 2.5, .4), (0, 2.8, .6)], .1, 6, 'std'); m.tube('#e0a92e', [(0, 2.8, .6), (0, 2.72, 1.15)], .05, 5, 'std', .01); [m.tube('#3d3a30', [(x, 0, 0), (x, 1.3, 0)], .035, 4, 'std') for x in (-.12, .12)]; m.quadsheet('#d5d8d2', [[(-.3, 1.75, .1), (.3, 1.75, .1)], [(-.2, 1.3, -1), (.2, 1.3, -1)]])
+m = M('tree', 9, 3); m.tube('#6e5437', [(0, 0, 0), (.08, .9, .04), (-.05, 1.9, 0), (.1, 2.7, .1)], .25, 6, 'std', .1); m.tube('#6e5437', [(0, 1.5, 0), (.7, 2.2, .3)], .12, 5, 'std', .06)
+for x, y, z, r, c in [(0, 3.1, 0, 1.35, '#4f7d2f'), (1.0, 2.6, .35, .95, '#446f2a'), (-.85, 2.7, -.45, 1.0, '#5b8a35'), (.1, 3.95, .1, .9, '#6f9c40'), (-.3, 2.6, .9, .8, '#4c782d')]: m.ball(c, x, y, z, r, .8, 1, noise=.1)
+m = M('palm', 9, 3); m.tube('#8b7355', [(0, 0, 0), (.12, 1.4, 0), (.38, 2.9, 0), (.75, 4.4, 0), (1.25, 6.1, 0)], .24, 7, 'std', .14)
+for i in range(11):
+    a = i*2*pi/11+(i % 2)*.2; L = 3.3 if i % 2 else 2.7; up = .75 if i % 2 else 1.25; rows = []
+    for k in range(6):
+        t = k/5; r = t*L; y = 6.2+up*math.sin(t*2.5)*1.0-t*t*1.5; w = .62*math.sin(min(1, t*1.25+.12)*pi*.85)+.03; ca, sa = math.cos(a), math.sin(a); rows.append([(1.25+ca*r-sa*w, y-.34*w*1.4, sa*r+ca*w), (1.25+ca*r, y, sa*r), (1.25+ca*r+sa*w, y-.34*w*1.4, sa*r-ca*w)])
+    m.quadsheet('#5d9434' if i % 2 else '#47802c', rows)
+for i in range(4): m.ball('#7d8f3a', 1.25+math.cos(i*1.6)*.3, 5.95, math.sin(i*1.6)*.3, .2, sub=1)
+m = M('salt', 9, 2, False); m.lathe('#f6f5ef', [(2.2, 0), (1.5, .9), (.7, 1.7), (.01, 2.1)], 0, 0, 0, 16)
+
+# ================= bake and write
+RAYS = []
+for i in range(36): u, v = (i+.5)/36, (i*0.618034) % 1; r = math.sqrt(u); RAYS.append((r*math.cos(2*pi*v), r*math.sin(2*pi*v), math.sqrt(1-u)))
+def bake(m):
+    co, tri, mats, cols, nor = [], [], [], [], []
+    for bm, c, mat, soft in m.parts:
+        bmesh.ops.triangulate(bm, faces=bm.faces[:])
+        for _ in range(5):
+            es = [e for e in bm.edges if e.calc_length() > m.maxedge]
+            if not es or mat == 'glass': break
+            bmesh.ops.subdivide_edges(bm, edges=es, cuts=1); bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+        bm.normal_update(); cs = math.cos(math.radians(soft)); o = len(co); bm.verts.index_update(); co += [v.co.copy() for v in bm.verts]
+        for f in bm.faces:
+            tri.append([o+v.index for v in f.verts]); mats.append(mat); cols.append(c); ns = []
+            for v in f.verts:
+                n = Vector()
+                for g in v.link_faces:
+                    if g.normal.dot(f.normal) > cs: n += g.normal*g.calc_area()
+                ns.append(n.normalized() if n.length > 1e-9 else f.normal.copy())
+            nor.append(ns)
+    solid = [t for t, k in zip(tri, mats) if k != 'glass']; tree = BVHTree.FromPolygons(co, solid); cache, out = {}, {}
+    def ao(p, n):
+        k = (round(p.x, 2), round(p.y, 2), round(p.z, 2), round(n.x, 1), round(n.y, 1), round(n.z, 1))
+        if k in cache: return cache[k]
+        t = n.orthogonal().normalized(); b = n.cross(t); q = p+n*.03; s = 0
+        for x, y, z in RAYS:
+            d = t*x+b*y+n*z; h = tree.ray_cast(q, d, m.ao)
+            dist = h[3] if h[0] is not None else 1e9
+            if m.ground and d.y < -.01: dist = min(dist, max(0, (q.y-.3)/-d.y))
+            s += min(1, dist/m.ao)**.6
+        cache[k] = .28+.72*s/len(RAYS); return cache[k]
+    for t, k, c, ns in zip(tri, mats, cols, nor):
+        P = out.setdefault(k, {'v': {}, 'p': [], 'n': [], 'c': [], 'i': []})
+        for vi, n in zip(t, ns):
+            p = co[vi]; a = 1 if k == 'glass' else ao(p, n); rgb = tuple(round(255*math.sqrt(min(1, x*a))) for x in c); key = (round(p.x, 3), round(p.y, 3), round(p.z, 3), round(n.x*127), round(n.y*127), round(n.z*127), rgb)
+            if key not in P['v']: P['v'][key] = len(P['v']); P['p'] += key[:3]; P['n'] += key[3:6]; P['c'] += rgb
+            P['i'].append(P['v'][key])
+    return out
+res, tot = {}, 0; bpy.ops.wm.read_factory_settings(use_empty=True)
+b64 = lambda a: base64.b64encode(a.tobytes()).decode()
+for j, m in enumerate(ALL):
+    o = bake(m); r = {}
+    for k, P in o.items():
+        p = np.array(P['p'], 'f4').reshape(-1, 3); s = float(np.abs(p).max())/32767; r[k] = {'s': s, 'p': b64(np.round(p/s).astype('<i2')), 'n': b64(np.array(P['n'], 'i1')), 'c': b64(np.array(P['c'], 'u1')), 'i': b64(np.array(P['i'], '<u2' if len(p) < 65536 else '<u4')), 'w': len(p) >= 65536}; tot += len(P['i'])//3
+        me = bpy.data.meshes.new(f'{m.name}_{k}'); q = p[:, [0, 2, 1]]*[1, -1, 1]; me.from_pydata(q.tolist(), [], np.array(P['i']).reshape(-1, 3).tolist()); ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT'); ca.data.foreach_set('color', np.c_[(np.array(P['c']).reshape(-1, 3)/255)**2, np.ones(len(p))].ravel())
+        ob = bpy.data.objects.new(me.name, me); ob.location = ((j % 8)*34-120, (j//8)*34-80, 0); bpy.context.collection.objects.link(ob)
+        if k not in bpy.data.materials: mt = bpy.data.materials.new(k); mt.use_nodes = True; at = mt.node_tree.nodes.new('ShaderNodeVertexColor'); at.layer_name = 'Col'; bs = next(x for x in mt.node_tree.nodes if x.type == 'BSDF_PRINCIPLED'); mt.node_tree.links.new(at.outputs[0], bs.inputs['Base Color']); bs.inputs['Metallic'].default_value = .4 if k == 'metal' else 0
+        me.materials.append(bpy.data.materials[k])
+    res[m.name] = r; print(m.name, {k: len(P['i'])//3 for k, P in o.items()})
+open(OUT+'/js/models.js', 'w').write('/* 3D models made in Blender (blender/models.py): packed positions, normals, colours with baked shading. */\nwindow.MODELS='+json.dumps(res, separators=(',', ':'))+';\n')
+import os; os.makedirs(OUT+'/blender', exist_ok=True); bpy.ops.wm.save_as_mainfile(filepath=OUT+'/blender/water-lab-models.blend', compress=True); bpy.ops.export_scene.gltf(filepath=OUT+'/blender/water-lab-models.glb', export_format='GLB')
+print('triangles', tot)

@@ -2,6 +2,8 @@
 
 **Live website:** https://rohithrosg.github.io/erode-water-control-room/
 
+**3D Water Lab:** https://rohithrosg.github.io/erode-water-control-room/lab/
+
 
 **Smart water treatment and El Niño prediction for Erode farms, using IoT and AI.**
 Team VISION NEXTAI · HACKGEN 1.0 · Nandha Engineering College, Erode
@@ -18,9 +20,25 @@ Our answer is to treat the wastewater until it is safe for crops (pH 6.5–8.5),
 | Folder | Contents |
 | --- | --- |
 | `web/index.html` | The control-room web app. It is a single file you can open in any browser. |
+| `lab/` | **Erode Water Lab**, the 3D game version. Open `lab/index.html`. It works without internet. |
 | `model/` | Dataset generator, training script and the trained model (`model.json`) |
 | `data/` | A 5,000-row sample of the training data |
 | `docs/` | The HACKGEN presentation (PowerPoint) |
+
+## 3D Water Lab
+
+A 3D valley where you build the whole system by hand:
+
+- Build Mettur dam, set the water level and work its 16 gates.
+- Add factories and change pH, salt, dye, chemicals and chromium.
+- Connect pipes, build 7 treatment tanks and stack the sand, carbon and gravel filter.
+- Send clean water to the farms, then bring the El Niño drought.
+
+It has a 17-step guided build in English and Tamil, a full demo that runs by itself, and challenges. The neural networks from `model/` run inside it. All water numbers in it are simulated. The menu lists what is real, with sources.
+
+On GitHub or offline, the lab's guide gives set answers. Live AI chat works only when it is opened as a Claude artifact.
+
+Built with three.js (MIT), GSAP (standard free licence) and the Anek fonts (OFL). The 3D models come from `lab/blender/models.py`, made in Blender.
 
 ## Web app pages
 
