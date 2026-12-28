@@ -1,0 +1,4 @@
+# Plain files, no build. Netlify publishes this branch as it is.
+[build]
+  publish = "."
+  command = ""
